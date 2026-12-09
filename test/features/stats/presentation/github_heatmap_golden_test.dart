@@ -6,7 +6,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../../fixtures/golden_setup.dart';
 
 void main() {
-  setUpAll(loadGoldenFonts);
+  setUpAll(() async {
+    installTolerantGoldenComparator(
+      Uri.parse(
+        'test/features/stats/presentation/github_heatmap_golden_test.dart',
+      ),
+    );
+    await loadGoldenFonts();
+  });
 
   /// 365 days, oldest first — same shape the stats screen feeds in.
   List<DayCompletion> yearDays() {

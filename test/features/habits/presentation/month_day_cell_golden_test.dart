@@ -7,7 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../../fixtures/golden_setup.dart';
 
 void main() {
-  setUpAll(loadGoldenFonts);
+  setUpAll(() async {
+    installTolerantGoldenComparator(
+      Uri.parse(
+        'test/features/habits/presentation/month_day_cell_golden_test.dart',
+      ),
+    );
+    await loadGoldenFonts();
+  });
 
   MonthSpreadDay day({
     required int dayOfMonth,

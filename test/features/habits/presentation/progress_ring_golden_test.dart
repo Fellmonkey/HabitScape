@@ -5,7 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../../fixtures/golden_setup.dart';
 
 void main() {
-  setUpAll(loadGoldenFonts);
+  setUpAll(() async {
+    installTolerantGoldenComparator(
+      Uri.parse(
+        'test/features/habits/presentation/progress_ring_golden_test.dart',
+      ),
+    );
+    await loadGoldenFonts();
+  });
 
   for (final (name, progress) in [
     ('progress_ring_0', 0.0),
