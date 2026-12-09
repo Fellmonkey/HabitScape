@@ -30,8 +30,9 @@ dependencies:
   hintful_prefs: ^2.0.0
   url_launcher: ^6.3.1
   # Encrypted backups (PBKDF2 + XChaCha20-Poly1305)
+  # Pure-Dart only: cryptography_flutter 2.3.4 unconditionally applies the
+  # kotlin-android plugin, which AGP 9 (built-in Kotlin) rejects outright.
   cryptography: ^2.9.0
-  cryptography_flutter: ^2.3.4
 
   # Web DOM interop (PNG export download fallback on the Web PWA)
   web: ^1.1.0
