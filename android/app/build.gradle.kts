@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "com.fellmonkey.habit_scape"
-    compileSdk = flutter.compileSdkVersion
+    // 37 (not flutter.compileSdkVersion=36): flutter_local_notifications and
+    // androidx.core 1.19 require compiling against Android API 37+.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
