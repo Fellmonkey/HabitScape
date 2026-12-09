@@ -38,9 +38,8 @@ class HistorySection extends ConsumerWidget {
                 child: Text(
                   'Нет записей',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: 0.6),
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.6),
                   ),
                 ),
               ),
@@ -169,28 +168,62 @@ class LogTile extends StatelessWidget {
     final statusLabel = status.localizedName;
 
     final hourStr = log.loggedHour != null ? '  ${log.loggedHour}:00' : '';
+    final valueStr = log.loggedValue != null ? '  · ${log.loggedValue}' : '';
+    final note = log.note?.trim() ?? '';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(icon, size: 16, color: color),
           const SizedBox(width: 8),
-          Text(
-            '${d.day}.${d.month.toString().padLeft(2, '0')}',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            statusLabel,
-            style: theme.textTheme.bodySmall?.copyWith(color: color),
-          ),
-          if (hourStr.isNotEmpty)
-            Text(
-              hourStr,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-              ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '${d.day}.${d.month.toString().padLeft(2, '0')}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      statusLabel,
+                      style: theme.textTheme.bodySmall?.copyWith(color: color),
+                    ),
+                    if (hourStr.isNotEmpty)
+                      Text(
+                        hourStr,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.6,
+                          ),
+                        ),
+                      ),
+                    if (valueStr.isNotEmpty)
+                      Text(
+                        valueStr,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.6,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (note.isNotEmpty)
+                  Text(
+                    note,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    ),
+                  ),
+              ],
             ),
+          ),
         ],
       ),
     );

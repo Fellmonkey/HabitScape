@@ -27,10 +27,58 @@ class _FakePicker implements BackupFilePicker {
 
 class _FakeSharer implements BackupSharer {
   Uint8List? shared;
+  String? fileName;
+  String? mimeType;
 
   @override
-  Future<void> share(Uint8List bytes) async {
+  Future<void> share(
+    Uint8List bytes, {
+    required String fileName,
+    required String mimeType,
+  }) async {
     shared = bytes;
+    this.fileName = fileName;
+    this.mimeType = mimeType;
+  }
+}
+
+class _FakeBackupPort implements BackupPort {
+  Uint8List exportBytes = Uint8List.fromList([1]);
+  Uint8List csvBytes = Uint8List.fromList([2]);
+  Object? importError;
+  int importCount = 3;
+  String? exportPassphrase;
+  String? importPassphrase;
+  Uint8List? importBytes;
+  bool erased = false;
+
+  @override
+  Future<Uint8List> exportBackup({String? passphrase}) async {
+    exportPassphrase = passphrase;
+    return exportBytes;
+  }
+
+  @override
+  Future<int> importBackup(Uint8List bytes, {String? passphrase}) async {
+    importBytes = bytes;
+    importPassphrase = passphrase;
+    final error = importError;
+    if (error != null) throw error;
+    return importCount;
+  }
+
+  @override
+  Future<int> restoreLatestSnapshot() async => importCount;
+
+  @override
+  Future<DateTime?> latestSnapshotAt() async => null;
+
+  @override
+  Future<Uint8List> exportHabitLogsCsv() async => csvBytes;
+
+  @override
+  Future<void> eraseAllData() async {
+    erased = true;
   }
 }
 
@@ -52,12 +100,12 @@ class _FailingBackupRepository extends BackupRepository {
   _FailingBackupRepository(super.db);
 
   @override
-  Future<Uint8List> exportBackup() async {
+  Future<Uint8List> exportBackup({String? passphrase}) async {
     throw StateError('export failed');
   }
 
   @override
-  Future<int> importBackup(Uint8List bytes) async {
+  Future<int> importBackup(Uint8List bytes, {String? passphrase}) async {
     throw StateError('import failed');
   }
 }
@@ -81,7 +129,7 @@ void main() {
   });
 
   BackupFlow flow({
-    BackupRepository? backupService,
+    BackupPort? backupService,
     BackupPick pick = const BackupPickCancelled(),
   }) {
     return BackupFlow(
@@ -103,12 +151,36 @@ void main() {
         jsonDecode(utf8.decode(sharer.shared!)) as Map<String, dynamic>;
     expect(data['habits'], hasLength(1));
     expect(statusStore.markedAt, today);
+    expect(sharer.fileName, 'habitscape_backup.json');
+    expect(sharer.mimeType, 'application/json');
+  });
+
+  test('encrypted export uses the encrypted file name', () async {
+    final port = _FakeBackupPort();
+
+    final outcome = await flow(backupService: port)
+        .exportBackup(passphrase: 'long passphrase');
+
+    expect(outcome, isA<BackupExported>());
+    expect(port.exportPassphrase, 'long passphrase');
+    expect(sharer.fileName, 'habitscape_backup_encrypted.json');
+    expect(sharer.mimeType, 'application/json');
+    expect(statusStore.markedAt, today);
+  });
+
+  test('CSV export shares habit_logs.csv without marking', () async {
+    final outcome = await flow().exportCsv();
+
+    expect(outcome, isA<BackupExported>());
+    expect(sharer.shared, isNotNull);
+    expect(sharer.fileName, 'habit_logs.csv');
+    expect(sharer.mimeType, 'text/csv');
+    expect(statusStore.markedAt, isNull);
   });
 
   test('export failure is reported without marking the date', () async {
-    final outcome = await flow(
-      backupService: _FailingBackupRepository(db),
-    ).exportBackup();
+    final outcome = await flow(backupService: _FailingBackupRepository(db))
+        .exportBackup();
 
     expect(outcome, isA<BackupExportFailed>());
     expect(statusStore.markedAt, isNull);
@@ -138,9 +210,8 @@ void main() {
   });
 
   test('unreadable file reports an unreadable import', () async {
-    final outcome = await flow(
-      pick: const BackupPickUnreadable(),
-    ).importBackup();
+    final outcome = await flow(pick: const BackupPickUnreadable())
+        .importBackup();
 
     expect(outcome, isA<BackupImportUnreadable>());
   });
@@ -152,6 +223,51 @@ void main() {
     ).importBackup();
 
     expect(outcome, isA<BackupImportFailed>());
+  });
+
+  test('pickBackup passes the picker outcome through', () async {
+    final bytes = Uint8List.fromList([1, 2, 3]);
+
+    final pick = await flow(pick: BackupPickReady(bytes)).pickBackup();
+
+    expect(pick, isA<BackupPickReady>());
+    expect((pick as BackupPickReady).bytes, bytes);
+  });
+
+  test('importPicked imports picked bytes with the passphrase', () async {
+    final port = _FakeBackupPort();
+    final bytes = Uint8List.fromList([9, 9]);
+
+    final outcome = await flow(backupService: port)
+        .importPicked(bytes, passphrase: 'secret-passphrase');
+
+    expect(outcome, isA<BackupImported>());
+    expect((outcome as BackupImported).habitCount, 3);
+    expect(port.importBytes, bytes);
+    expect(port.importPassphrase, 'secret-passphrase');
+  });
+
+  test('decrypt failure maps to the wrong-passphrase outcome', () async {
+    final port = _FakeBackupPort()
+      ..importError = const BackupDecryptException();
+
+    final outcome = await flow(backupService: port)
+        .importPicked(Uint8List.fromList([1]));
+
+    expect(outcome, isA<BackupImportWrongPassphrase>());
+  });
+
+  test('isEncryptedBackup peeks at the JSON header', () {
+    final encrypted = Uint8List.fromList(
+      utf8.encode(jsonEncode({'encrypted': true, 'version': 4})),
+    );
+    final plain = Uint8List.fromList(
+      utf8.encode(jsonEncode({'version': 3, 'habits': []})),
+    );
+
+    expect(isEncryptedBackup(encrypted), isTrue);
+    expect(isEncryptedBackup(plain), isFalse);
+    expect(isEncryptedBackup(Uint8List.fromList([0, 159, 255])), isFalse);
   });
 
   test('last backup key and stale threshold stay in one place', () {

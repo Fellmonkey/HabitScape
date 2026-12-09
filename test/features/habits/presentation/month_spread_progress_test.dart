@@ -74,6 +74,29 @@ void main() {
     expect(find.byKey(K.monthSpreadProgress), findsNothing);
     expect(find.text('Выполнено за месяц'), findsNothing);
   });
+
+  testWidgets('day cells speak date, completion and today markers', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+
+    await pumpSpread(tester);
+
+    // Today: exactly one cell carrying the "сегодня" marker, with a
+    // spoken completion percent.
+    final todayLabel = find.bySemanticsLabel(RegExp(r'сегодня'));
+    expect(todayLabel, findsOneWidget);
+    final todayNode = tester.getSemantics(todayLabel);
+    expect(todayNode.label, contains('выполнено'));
+    expect(todayNode.label, contains('%'));
+
+    // Future days say they have not happened yet — never a percent.
+    final futureNode = tester.getSemantics(
+      find.bySemanticsLabel(RegExp('ещё не наступило')).first,
+    );
+    expect(futureNode.label, isNot(contains('%')));
+    handle.dispose();
+  });
 }
 
 /// Two daily habits, with both marked done on every elapsed day of the

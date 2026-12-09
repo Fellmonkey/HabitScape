@@ -176,9 +176,8 @@ class _DebugScenariosTabState extends ConsumerState<DebugScenariosTab> {
             ),
             child: Text(
               _lastResult!,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
 
@@ -483,9 +482,8 @@ class _ScenarioTile extends StatelessWidget {
         leading: Text(scenario.icon, style: const TextStyle(fontSize: 28)),
         title: Text(
           scenario.name,
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
           scenario.description,

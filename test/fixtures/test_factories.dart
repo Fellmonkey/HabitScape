@@ -14,7 +14,6 @@ final _defaultCreatedAt = DateTime.utc(2026, 1, 1).unixSeconds;
 Habit makeHabit({
   int id = 1,
   String name = 'Test Habit',
-  String category = 'general',
   String icon = 'check',
   String frequencyType = 'daily',
   String frequencyValue = '{}',
@@ -26,7 +25,6 @@ Habit makeHabit({
   return Habit(
     id: id,
     name: name,
-    category: category,
     icon: icon,
     frequencyType: frequencyType,
     frequencyValue: frequencyValue,
@@ -40,7 +38,6 @@ Habit makeHabit({
 /// Create a HabitsCompanion for DAO insertion.
 HabitsCompanion makeHabitCompanion({
   String name = 'Test Habit',
-  String category = 'general',
   String icon = 'check',
   String frequencyType = 'daily',
   String frequencyValue = '{}',
@@ -51,7 +48,6 @@ HabitsCompanion makeHabitCompanion({
 }) {
   return HabitsCompanion(
     name: Value(name),
-    category: Value(category),
     icon: Value(icon),
     frequencyType: Value(frequencyType),
     frequencyValue: Value(frequencyValue),

@@ -12,9 +12,8 @@ void main() {
 
     expect(store.lastAnsweredWeek, isNull);
 
-    final closingWeek = weekStartOf(
-      DateTime.utc(2026, 10, 27),
-    ).subtract(const Duration(days: 7));
+    final closingWeek = weekStartOf(DateTime.utc(2026, 10, 27))
+        .subtract(const Duration(days: 7));
     await store.markAnswered(closingWeek);
 
     expect(store.lastAnsweredWeek, closingWeek.unixSeconds);

@@ -5,6 +5,7 @@ import '../../../core/settings/today.dart';
 import '../../../core/utils/date_helpers.dart';
 import '../../../data/repository_providers.dart';
 import '../../../domain/enums.dart';
+import '../../../domain/models/entities.dart';
 import '../../../domain/scheduling.dart';
 
 /// Notifier for creating/updating/deleting habits and logging completions.
@@ -26,6 +27,10 @@ class HabitActions extends Notifier<void> {
     required HabitFrequency frequency,
     required TimeOfDay timeOfDay,
     bool isFocus = false,
+    int? targetValue,
+    String? targetUnit,
+    int stepValue = 1,
+    int? reminderMinutes,
   }) {
     final today = ref.read(todayDateProvider);
     return ref
@@ -33,13 +38,16 @@ class HabitActions extends Notifier<void> {
         .habits
         .create(
           name: name,
-          category: 'general',
           icon: icon.name,
           frequencyType: frequency.type.name,
           frequencyValue: frequency.encode(),
           timeOfDay: timeOfDay.name,
           isFocus: isFocus,
           createdAt: today.unixSeconds,
+          targetValue: targetValue,
+          targetUnit: targetUnit,
+          stepValue: stepValue,
+          reminderMinutes: reminderMinutes,
         );
   }
 
@@ -59,13 +67,73 @@ class HabitActions extends Notifier<void> {
         );
   }
 
-  /// Reverts today's log for [habitId] back to [previous].
-  Future<void> undoTodayLog(int habitId, {LogStatus? previous}) {
+  /// Reverts today's log for [habitId] back to [previous] (and its
+  /// quantified value/note, when the undo snapshot carries them).
+  Future<void> undoTodayLog(
+    int habitId, {
+    LogStatus? previous,
+    int? previousValue,
+    String? previousNote,
+  }) {
     final today = ref.read(todayDateProvider).unixSeconds;
     return ref
         .read(repositoriesProvider)
         .habits
-        .undoLog(habitId, today, previous: previous);
+        .undoLog(
+          habitId,
+          today,
+          previous: previous,
+          previousValue: previousValue,
+          previousNote: previousNote,
+        );
+  }
+
+  /// Adds one step (or [by]) to today's quantified value for [habit].
+  /// Reaching the target materializes the done log in the repository.
+  Future<void> incrementToday(Habit habit, {int? by}) {
+    final now = ref.read(clockProvider).now();
+    final today = ref.read(todayDateProvider).unixSeconds;
+    return ref
+        .read(repositoriesProvider)
+        .habits
+        .addToValue(habit, today, delta: by, hour: now.hour);
+  }
+
+  /// Removes one step (or [by]) from today's quantified value.
+  Future<void> decrementToday(Habit habit, {int? by}) {
+    final step = by ?? (habit.stepValue < 1 ? 1 : habit.stepValue);
+    return addToValueBy(habit, -step);
+  }
+
+  Future<void> addToValueBy(Habit habit, int delta) {
+    final now = ref.read(clockProvider).now();
+    final today = ref.read(todayDateProvider).unixSeconds;
+    return ref
+        .read(repositoriesProvider)
+        .habits
+        .addToValue(habit, today, delta: delta, hour: now.hour);
+  }
+
+  /// Sets today's quantified value outright (swipe-right = the target).
+  /// Reaching the target materializes the done log in the repository.
+  Future<void> setTodayValue(Habit habit, int value) {
+    final now = ref.read(clockProvider).now();
+    final today = ref.read(todayDateProvider).unixSeconds;
+    return ref
+        .read(repositoriesProvider)
+        .habits
+        .setValue(habit, today, value, hour: now.hour);
+  }
+
+  /// Writes today's entry comment (null/empty clears it).
+  Future<void> setTodayNote(int habitId, String? note) {
+    final today = ref.read(todayDateProvider).unixSeconds;
+    return ref.read(repositoriesProvider).habits.setNote(habitId, today, note);
+  }
+
+  /// Persists a manual board order ([orderedIds] = new display order).
+  Future<void> reorderHabits(List<int> orderedIds) {
+    return ref.read(repositoriesProvider).habits.reorder(orderedIds);
   }
 
   /// Consumes the one-time "swipe is skip, not delete" hint. Returns whether
@@ -109,6 +177,10 @@ class HabitActions extends Notifier<void> {
     required HabitIcon icon,
     required HabitFrequency frequency,
     required TimeOfDay timeOfDay,
+    int? targetValue,
+    String? targetUnit,
+    int stepValue = 1,
+    int? reminderMinutes,
   }) {
     return ref
         .read(repositoriesProvider)
@@ -120,6 +192,10 @@ class HabitActions extends Notifier<void> {
           frequencyType: frequency.type.name,
           frequencyValue: frequency.encode(),
           timeOfDay: timeOfDay.name,
+          targetValue: targetValue,
+          targetUnit: targetUnit,
+          stepValue: stepValue,
+          reminderMinutes: reminderMinutes,
         );
   }
 }

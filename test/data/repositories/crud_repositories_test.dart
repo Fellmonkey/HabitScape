@@ -18,7 +18,6 @@ void main() {
     final repo = HabitRepository(db);
     final id = await repo.create(
       name: 'Чтение',
-      category: 'growth',
       icon: 'book',
       frequencyType: 'daily',
       frequencyValue: '',

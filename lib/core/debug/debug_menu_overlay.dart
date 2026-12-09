@@ -102,9 +102,8 @@ class _DebugSheet extends StatelessWidget {
                     const SizedBox(width: 8),
                     Text(
                       'Debug Menu',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ],
                 ),

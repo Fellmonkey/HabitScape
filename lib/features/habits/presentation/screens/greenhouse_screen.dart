@@ -113,8 +113,7 @@ class _GreenhouseScreenState extends ConsumerState<GreenhouseScreen>
           ref,
           targetId: 'greenhouse-hide-toggle',
           title: 'Скрыть выполненные',
-          description:
-              'Когда привычек много — скрывай выполненные, чтобы видеть только то, что осталось.',
+          description: 'Когда привычек много — скрывай выполненные, чтобы видеть только то, что осталось.',
           id: 'greenhouse-hide-toggle',
         );
       }
@@ -163,6 +162,7 @@ class _GreenhouseScreenState extends ConsumerState<GreenhouseScreen>
       floatingActionButton: PressableScale(
         child: FloatingActionButton(
           key: K.fabCreateHabit,
+          tooltip: 'Создать привычку',
           onPressed: () => _showCreateHabitSheet(context),
           child: const Icon(Icons.add_rounded),
         ),
@@ -281,10 +281,23 @@ class _GreenhouseScreenState extends ConsumerState<GreenhouseScreen>
                       icon: const Icon(Icons.calendar_month_outlined, size: 18),
                       label: const Text('История'),
                       style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
+                        minimumSize: const Size(64, 48),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                       ),
                     ),
+                  ),
+                IconButton(
+                  key: K.openSearch,
+                  tooltip: 'Поиск',
+                  onPressed: () => context.push('/search'),
+                  icon: const Icon(Icons.search),
+                ),
+                if (habits.length >= 2)
+                  IconButton(
+                    key: K.openReorderHabits,
+                    tooltip: 'Порядок привычек',
+                    onPressed: () => context.push('/reorder-habits'),
+                    icon: const Icon(Icons.reorder),
                   ),
                 // Hide completed toggle
                 if (canSeeToggle)
@@ -292,6 +305,7 @@ class _GreenhouseScreenState extends ConsumerState<GreenhouseScreen>
                     'greenhouse-hide-toggle',
                     IconButton(
                       key: K.hideCompletedToggle,
+                      isSelected: board.view.hideCompleted,
                       onPressed: () => ref
                           .read(todayBoardViewControllerProvider.notifier)
                           .toggleHideCompleted(),
@@ -326,8 +340,7 @@ class _GreenhouseScreenState extends ConsumerState<GreenhouseScreen>
             hintKey: 'feature-echo',
             minDays: 3,
             title: 'Открылось Эхо',
-            description:
-                'Прошедшие моменты появляются под Моментом дня. Нажми на карточку, чтобы раскрыть.',
+            description: 'Прошедшие моменты появляются под Моментом дня. Нажми на карточку, чтобы раскрыть.',
             child: tourTarget('feature-echo', const EchoCard(atTop: true)),
           ),
         ),
@@ -407,8 +420,7 @@ class _GreenhouseScreenState extends ConsumerState<GreenhouseScreen>
               hintKey: 'feature-month-goals',
               minDays: 14,
               title: 'Цели месяца',
-              description:
-                  'Чего достичь через привычки в этом месяце? Добавь цель одним тапом.',
+              description: 'Чего достичь через привычки в этом месяце? Добавь цель одним тапом.',
               child: tourTarget('feature-month-goals', const MonthGoalsCard()),
             ),
           ),
@@ -428,8 +440,7 @@ class _GreenhouseScreenState extends ConsumerState<GreenhouseScreen>
                 hintKey: 'feature-capsules',
                 minDays: 30,
                 title: 'Капсулы времени',
-                description:
-                    'Напиши письмо себе — и через месяц оно откроется, как маленький сюрприз.',
+                description: 'Напиши письмо себе — и через месяц оно откроется, как маленький сюрприз.',
                 child: tourTarget('feature-capsules', const CapsuleCard()),
               ),
             ),
@@ -491,6 +502,15 @@ class _GreenhouseScreenState extends ConsumerState<GreenhouseScreen>
 
         final list = _groupListKey.currentState;
         if (list == null || mayDisable) {
+          setState(() => _entries = next);
+          continue;
+        }
+
+        // Pure reorders (same ids, different order — e.g. after the reorder
+        // screen) cannot be expressed by the insert/remove diff below, so
+        // swap the entries wholesale; lengths match, so the animated list
+        // simply rebuilds its rows in the new order.
+        if (_entryDiff.sameIds(_entries, next)) {
           setState(() => _entries = next);
           continue;
         }

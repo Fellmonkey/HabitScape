@@ -7,7 +7,9 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/enum_visuals.dart';
 import '../../../../domain/enums.dart';
 import '../../../../domain/models/entities.dart';
+import '../../../../shared/widgets/reminder_time_picker.dart';
 import '../../../../shared/widgets/sheet_handle.dart';
+import '../../domain/habit_form_draft.dart';
 import '../../providers/habit_actions.dart';
 import '../../providers/habit_form_view_model.dart';
 import 'cycle_editor.dart';
@@ -29,26 +31,62 @@ class HabitFormSheet extends ConsumerStatefulWidget {
 
 class _HabitFormSheetState extends ConsumerState<HabitFormSheet> {
   late final TextEditingController _nameController;
+  late final TextEditingController _targetController;
+  late final TextEditingController _unitController;
 
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(
-      text: ref.read(habitFormViewModelProvider(widget.habit)).name,
-    );
+    final draft = ref.read(habitFormViewModelProvider(widget.habit));
+    _nameController = TextEditingController(text: draft.name);
     _nameController.addListener(_onNameChanged);
+    _targetController = TextEditingController(text: '${draft.targetValue}');
+    _targetController.addListener(_onTargetChanged);
+    _unitController = TextEditingController(text: draft.targetUnit);
+    _unitController.addListener(_onUnitChanged);
   }
 
   @override
   void dispose() {
     _nameController.removeListener(_onNameChanged);
     _nameController.dispose();
+    _targetController.removeListener(_onTargetChanged);
+    _targetController.dispose();
+    _unitController.removeListener(_onUnitChanged);
+    _unitController.dispose();
     super.dispose();
   }
 
   void _onNameChanged() => ref
       .read(habitFormViewModelProvider(widget.habit).notifier)
       .setName(_nameController.text);
+
+  void _onTargetChanged() => ref
+      .read(habitFormViewModelProvider(widget.habit).notifier)
+      .setTargetValue(int.tryParse(_targetController.text.trim()) ?? 0);
+
+  void _onUnitChanged() => ref
+      .read(habitFormViewModelProvider(widget.habit).notifier)
+      .setTargetUnit(_unitController.text);
+
+  /// Subtitle for the exact-reminder tile: the exact time replaces the
+  /// bucket, otherwise the bucket time (no reminder for «Весь день»).
+  String _reminderSubtitle(HabitFormDraft draft) {
+    final exact = draft.reminderMinutes;
+    if (exact != null) {
+      return '${reminderMinutesLabel(exact)} · вместо „${draft.timeOfDay.localizedName}"';
+    }
+    if (draft.timeOfDay == TimeOfDay.anytime) {
+      return 'Напоминаний нет — задай точное время';
+    }
+    final bucketMinutes = switch (draft.timeOfDay) {
+      TimeOfDay.morning => 8 * 60,
+      TimeOfDay.afternoon => 14 * 60,
+      TimeOfDay.evening => 20 * 60,
+      TimeOfDay.anytime => 0,
+    };
+    return 'По времени дня: ${draft.timeOfDay.localizedName} (${reminderMinutesLabel(bucketMinutes)})';
+  }
 
   Future<void> _save() async {
     final draft = ref.read(habitFormViewModelProvider(widget.habit));
@@ -58,6 +96,7 @@ class _HabitFormSheetState extends ConsumerState<HabitFormSheet> {
     final frequency = draft.buildFrequency();
     final actions = ref.read(habitActionsProvider.notifier);
 
+    final targetUnit = draft.quantified ? draft.targetUnit.trim() : '';
     if (widget.habit != null) {
       await actions.updateHabit(
         habitId: widget.habit!.id,
@@ -65,6 +104,12 @@ class _HabitFormSheetState extends ConsumerState<HabitFormSheet> {
         icon: draft.icon,
         frequency: frequency,
         timeOfDay: draft.timeOfDay,
+        targetValue: draft.quantified ? draft.targetValue : null,
+        targetUnit: draft.quantified && targetUnit.isNotEmpty
+            ? targetUnit
+            : null,
+        stepValue: draft.quantified ? draft.stepValue : 1,
+        reminderMinutes: draft.reminderMinutes,
       );
       if (mounted) Navigator.pop(context);
     } else {
@@ -73,6 +118,12 @@ class _HabitFormSheetState extends ConsumerState<HabitFormSheet> {
         icon: draft.icon,
         frequency: frequency,
         timeOfDay: draft.timeOfDay,
+        targetValue: draft.quantified ? draft.targetValue : null,
+        targetUnit: draft.quantified && targetUnit.isNotEmpty
+            ? targetUnit
+            : null,
+        stepValue: draft.quantified ? draft.stepValue : 1,
+        reminderMinutes: draft.reminderMinutes,
       );
       if (mounted) Navigator.pop(context, id);
     }
@@ -115,6 +166,11 @@ class _HabitFormSheetState extends ConsumerState<HabitFormSheet> {
                 onApply: (t) {
                   vm.applyTemplate(t);
                   _nameController.text = t.name;
+                  final applied = ref.read(
+                    habitFormViewModelProvider(widget.habit),
+                  );
+                  _targetController.text = '${applied.targetValue}';
+                  _unitController.text = applied.targetUnit;
                 },
               ),
 
@@ -171,6 +227,75 @@ class _HabitFormSheetState extends ConsumerState<HabitFormSheet> {
               CycleEditor(config: draft.cycle, onChanged: vm.setCycle),
             const SizedBox(height: 8),
 
+            // ── Quantified (numeric daily amount) ──
+            // Transparent Material: the sheet's DecoratedBox would otherwise
+            // hide the tile's ink (framework assertion).
+            Material(
+              color: Colors.transparent,
+              child: SwitchListTile(
+                key: K.habitQuantifiedToggle,
+                title: const Text('С количеством'),
+                value: draft.quantified,
+                onChanged: vm.setQuantified,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            if (draft.quantified) ...[
+              TextField(
+                key: K.habitTargetField,
+                controller: _targetController,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Цель за день',
+                  border: OutlineInputBorder(borderRadius: AppRadius.borderM),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: K.habitTargetUnitField,
+                controller: _unitController,
+                maxLength: 30,
+                decoration: InputDecoration(
+                  labelText: 'Единица (необязательно)',
+                  counterText: '',
+                  border: OutlineInputBorder(borderRadius: AppRadius.borderM),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final unit in const [
+                    'стаканов',
+                    'мин',
+                    'страниц',
+                    'раз',
+                    'шагов',
+                    'км',
+                  ])
+                    ChoiceChip(
+                      label: Text(unit),
+                      selected: draft.targetUnit == unit,
+                      onSelected: (_) {
+                        vm.setTargetUnit(unit);
+                        _unitController.text = unit;
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              NumberStepper(
+                key: K.habitStepField,
+                label: 'Шаг: ${draft.stepValue}',
+                value: draft.stepValue,
+                min: 1,
+                max: 1000,
+                onChanged: vm.setStepValue,
+              ),
+            ],
+            const SizedBox(height: 8),
+
             // ── Optional settings (time, icon) ──
             ExpansionTile(
               initiallyExpanded: draft.advancedExpanded,
@@ -203,6 +328,32 @@ class _HabitFormSheetState extends ConsumerState<HabitFormSheet> {
                         onSelected: (_) => vm.setTimeOfDay(t),
                       );
                     }).toList(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    key: K.habitReminderTime,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Точное время напоминания'),
+                    subtitle: Text(_reminderSubtitle(draft)),
+                    trailing: draft.reminderMinutes == null
+                        ? null
+                        : IconButton(
+                            key: K.habitReminderTimeClear,
+                            icon: const Icon(Icons.close),
+                            tooltip: 'Сбросить точное время',
+                            onPressed: () => vm.setReminderMinutes(null),
+                          ),
+                    onTap: () async {
+                      final picked = await showReminderTimePicker(
+                        context,
+                        initialMinutes: draft.reminderMinutes,
+                      );
+                      if (!mounted || picked == null) return;
+                      vm.setReminderMinutes(picked);
+                    },
                   ),
                 ),
                 const SizedBox(height: 16),

@@ -49,6 +49,13 @@ void main() {
     bool suggest = true,
     bool month = true,
   }) async {
+    // Tall surface: the a11y 48dp targets grew the day-moment card, and the
+    // swipe hint below a tall week card would fall outside the default
+    // 800x600 viewport (and its cache extent) without ever being built.
+    // These tests assert overlap geometry, not viewport fit.
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(
       ProviderScope(

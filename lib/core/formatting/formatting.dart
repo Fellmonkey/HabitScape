@@ -43,6 +43,12 @@ String formatShortDate(DateTime date, {required DateTime today}) {
 String formatFullDate(DateTime date) =>
     '${weekdayNames[date.weekday]}, ${formatShortDate(date, today: date)}';
 
+/// Spoken form for screen readers, e.g. "понедельник, 3 марта 2026":
+/// lowercase weekday, genitive month, and the year always present.
+String formatSpokenDate(DateTime date) =>
+    '${weekdayNames[date.weekday].toLowerCase()}, ${date.day} '
+    '${monthNamesGenitive[date.month]} ${date.year}';
+
 // ── Habit age ───────────────────────────────────────────────
 
 /// Compact Russian duration label for a habit's age/life: «3 дня», «2 нед»,

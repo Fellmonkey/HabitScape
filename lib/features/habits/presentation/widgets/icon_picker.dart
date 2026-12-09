@@ -59,25 +59,30 @@ class IconPicker extends StatelessWidget {
             Tooltip(
               // «…» — open the full grid
               message: 'Все иконки',
-              child: GestureDetector(
+              child: Semantics(
+                button: true,
+                label: 'Все иконки',
                 onTap: () => _openGrid(context),
-                child: Container(
-                  width: _chipSize,
-                  height: _chipSize,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest.withValues(
-                      alpha: 0.4,
-                    ),
-                    borderRadius: AppRadius.borderM,
-                    border: Border.all(
-                      color: theme.colorScheme.onSurface.withValues(
-                        alpha: 0.15,
+                excludeSemantics: true,
+                child: GestureDetector(
+                  onTap: () => _openGrid(context),
+                  child: Container(
+                    width: _chipSize,
+                    height: _chipSize,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest
+                          .withValues(alpha: 0.4),
+                      borderRadius: AppRadius.borderM,
+                      border: Border.all(
+                        color: theme.colorScheme.onSurface.withValues(
+                          alpha: 0.15,
+                        ),
                       ),
                     ),
-                  ),
-                  child: Icon(
-                    Icons.more_horiz_rounded,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    child: Icon(
+                      Icons.more_horiz_rounded,
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    ),
                   ),
                 ),
               ),
@@ -104,32 +109,39 @@ class _IconChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: icon.visual.label,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: AppMotion.quick,
-        width: IconPicker._chipSize,
-        height: IconPicker._chipSize,
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.colorScheme.primary.withValues(alpha: 0.18)
-              : theme.colorScheme.surfaceContainerHighest.withValues(
-                  alpha: 0.4,
-                ),
-          borderRadius: AppRadius.borderM,
-          border: Border.all(
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: AppMotion.quick,
+          width: IconPicker._chipSize,
+          height: IconPicker._chipSize,
+          decoration: BoxDecoration(
+            color: selected
+                ? theme.colorScheme.primary.withValues(alpha: 0.18)
+                : theme.colorScheme.surfaceContainerHighest.withValues(
+                    alpha: 0.4,
+                  ),
+            borderRadius: AppRadius.borderM,
+            border: Border.all(
+              color: selected
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.onSurface.withValues(alpha: 0.15),
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Icon(
+            icon.visual.icon,
+            size: 20,
             color: selected
                 ? theme.colorScheme.primary
-                : theme.colorScheme.onSurface.withValues(alpha: 0.15),
-            width: selected ? 2 : 1,
+                : theme.colorScheme.onSurface.withValues(alpha: 0.6),
           ),
-        ),
-        child: Icon(
-          icon.visual.icon,
-          size: 20,
-          color: selected
-              ? theme.colorScheme.primary
-              : theme.colorScheme.onSurface.withValues(alpha: 0.6),
         ),
       ),
     );
@@ -211,40 +223,47 @@ class _IconGridTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return InkWell(
-      borderRadius: AppRadius.borderM,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: icon.visual.label,
       onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.colorScheme.primary.withValues(alpha: 0.18)
-              : theme.colorScheme.surface,
-          borderRadius: AppRadius.borderM,
-          border: Border.all(
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: AppRadius.borderM,
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(
             color: selected
-                ? theme.colorScheme.primary
-                : theme.colorScheme.onSurface.withValues(alpha: 0.12),
-            width: selected ? 2 : 1,
-          ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon.visual.icon,
-              size: 24,
+                ? theme.colorScheme.primary.withValues(alpha: 0.18)
+                : theme.colorScheme.surface,
+            borderRadius: AppRadius.borderM,
+            border: Border.all(
               color: selected
                   ? theme.colorScheme.primary
-                  : theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                  : theme.colorScheme.onSurface.withValues(alpha: 0.12),
+              width: selected ? 2 : 1,
             ),
-            const SizedBox(height: 4),
-            Text(
-              icon.visual.label,
-              style: theme.textTheme.bodySmall?.copyWith(fontSize: 10),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon.visual.icon,
+                size: 24,
+                color: selected
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurface.withValues(alpha: 0.7),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                icon.visual.label,
+                style: theme.textTheme.bodySmall?.copyWith(fontSize: 10),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
       ),
     );

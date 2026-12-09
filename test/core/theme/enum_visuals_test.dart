@@ -40,7 +40,6 @@ void main() {
       final habit = Habit(
         id: 1,
         name: 'H',
-        category: 'general',
         icon: 'check',
         frequencyType: 'everyXDays',
         frequencyValue: '{"x":3}',

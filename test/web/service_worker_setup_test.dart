@@ -32,8 +32,7 @@ void main() {
     expect(initIndex, lessThan(bootstrapIndex));
   });
 
-  test('Flutter bootstrap does not register the deprecated Flutter service worker',
-      () {
+  test('Flutter bootstrap does not register the deprecated Flutter service worker', () {
     // The generated Flutter service worker is a self-unregistering stub.
     // Loading it would race with the COOP/COEP worker, so our custom bootstrap
     // omits `serviceWorkerSettings`.

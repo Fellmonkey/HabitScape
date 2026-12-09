@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+
 import '../../../domain/models/entities.dart';
 
 import '../app_database.dart';
@@ -10,20 +11,52 @@ part 'habits_dao.g.dart';
 class HabitsDao extends DatabaseAccessor<AppDatabase> with _$HabitsDaoMixin {
   HabitsDao(super.db);
 
-  /// Watches all active (non-archived) habits, ordered by creation time.
+  /// The one active-habit order: manual [Habit.sortOrder] first, then
+  /// creation time, then id — so legacy rows (all sortOrder 0) keep their
+  /// exact historical creation order.
+  List<OrderingTerm Function($HabitsTable)> get _boardOrder => [
+    (h) => OrderingTerm.asc(h.sortOrder),
+    (h) => OrderingTerm.asc(h.createdAt),
+    (h) => OrderingTerm.asc(h.id),
+  ];
+
+  /// Watches all active (non-archived) habits in board order.
   Stream<List<Habit>> watchActiveHabits() {
     return (select(habits)
           ..where((h) => h.isArchived.equals(false))
-          ..orderBy([(h) => OrderingTerm.asc(h.createdAt)]))
+          ..orderBy(_boardOrder))
         .watch();
   }
 
-  /// Gets all active habits (one-shot).
+  /// Gets all active habits (one-shot) in board order.
   Future<List<Habit>> getActiveHabits() {
     return (select(habits)
           ..where((h) => h.isArchived.equals(false))
-          ..orderBy([(h) => OrderingTerm.asc(h.createdAt)]))
+          ..orderBy(_boardOrder))
         .get();
+  }
+
+  /// Next free sortOrder value (max + 1 over ALL habits, archived included,
+  /// so a restored habit keeps its relative position). 0 when empty.
+  Future<int> nextSortOrder() async {
+    final maxOrder = habits.sortOrder.max();
+    final query = selectOnly(habits)..addColumns([maxOrder]);
+    final row = await query.getSingle();
+    return (row.read(maxOrder) ?? -1) + 1;
+  }
+
+  /// Rewrites sortOrder for [orderedIds] as 0..n-1 in the given order.
+  /// One batch; missing ids are ignored by the WHERE.
+  Future<void> setSortOrders(List<int> orderedIds) {
+    return batch((b) {
+      for (var i = 0; i < orderedIds.length; i++) {
+        b.update(
+          habits,
+          HabitsCompanion(sortOrder: Value(i)),
+          where: (h) => h.id.equals(orderedIds[i]),
+        );
+      }
+    });
   }
 
   /// Gets a single habit by id.

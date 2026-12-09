@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/utils/calendar_grid.dart';
+import '../../../../core/utils/date_helpers.dart';
+
 /// One geometry authority for the heatmap: the painter, the hit-test and
 /// the scroll-size math all derive from this object instead of re-deriving
 /// the same constants in three places.
@@ -44,6 +47,47 @@ class HeatmapLayout {
     labelWidth + weekCount * stride,
     monthLabelHeight + labelGap + 7 * stride,
   );
+}
+
+/// Rectangles covering each calendar month present on the heatmap grid,
+/// oldest first. A month's rect spans the week columns that contain at
+/// least one of its days (so a partial first/last month starts/ends
+/// mid-grid) and all seven weekday rows. Pure geometry: the painter's
+/// hit-test math stays the one authority, and the semantics overlay in
+/// `github_heatmap.dart` reuses these rects instead of re-deriving them.
+List<({DateTime month, Rect rect})> monthRects(
+  HeatmapLayout layout,
+  List<List<CalendarCell?>> weeks,
+) {
+  final firstWeek = <DateTime, int>{};
+  final lastWeek = <DateTime, int>{};
+  for (var week = 0; week < weeks.length; week++) {
+    for (final cell in weeks[week]) {
+      if (cell == null) continue;
+      final month = firstOfMonth(cell.date);
+      firstWeek.putIfAbsent(month, () => week);
+      lastWeek[month] = week;
+    }
+  }
+  final months = firstWeek.keys.toList()
+    ..sort((a, b) {
+      final byWeek = firstWeek[a]!.compareTo(firstWeek[b]!);
+      return byWeek != 0 ? byWeek : a.compareTo(b);
+    });
+  final top = layout.cellOffset(0, 0).dy;
+  final bottom = layout.cellOffset(0, 6).dy + layout.cellSize;
+  return [
+    for (final month in months)
+      (
+        month: month,
+        rect: Rect.fromLTRB(
+          layout.cellOffset(firstWeek[month]!, 0).dx,
+          top,
+          layout.cellOffset(lastWeek[month]!, 0).dx + layout.cellSize,
+          bottom,
+        ),
+      ),
+  ];
 }
 
 /// One heatmap intensity step: the completion-ratio band it covers and the

@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+
 import '../../../domain/intention_text.dart';
 import '../../../domain/models/entities.dart';
 

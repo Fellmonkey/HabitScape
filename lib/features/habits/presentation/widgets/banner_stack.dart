@@ -82,8 +82,7 @@ class _BannerStackState extends ConsumerState<BannerStack> {
             hintKey: 'feature-week-summary',
             minDays: 7,
             title: 'Итог недели',
-            description:
-                'По воскресеньям здесь мягкий итог недели и намерение на следующую. Можно пропустить.',
+            description: 'По воскресеньям здесь мягкий итог недели и намерение на следующую. Можно пропустить.',
             child: tourTarget('feature-week-summary', raw),
           )
         : raw;

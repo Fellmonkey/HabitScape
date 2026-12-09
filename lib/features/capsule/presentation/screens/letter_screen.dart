@@ -62,9 +62,8 @@ class _LetterScreenState extends ConsumerState<LetterScreen> {
     if (!mounted) return;
     FocusScope.of(context).unfocus();
     Haptics.tap(ref.read(hapticsEnabledProvider));
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Ответ сохранён')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Ответ сохранён')));
   }
 
   @override

@@ -29,6 +29,37 @@ final notificationKindsProvider = FutureProvider<Set<ReminderKind>>((
 
 const notificationKindsKey = 'notifications_kinds';
 
+/// SharedPreferences keys for the per-kind reminder times (minutes since
+/// midnight) and the optional quiet-hours window.
+const reminderTimeNudgeKey = 'reminder_time_nudge';
+const reminderTimeWeekSummaryKey = 'reminder_time_weekSummary';
+const reminderTimeMonthSummaryKey = 'reminder_time_monthSummary';
+const reminderTimeMomentKey = 'reminder_time_moment';
+const reminderTimeReturningKey = 'reminder_time_returning';
+const reminderTimeQuietStartKey = 'reminder_time_quietStart';
+const reminderTimeQuietEndKey = 'reminder_time_quietEnd';
+
+/// The user-configured global reminder times. Absent values fall back to
+/// the [ReminderTimes] defaults.
+final reminderTimesProvider = FutureProvider<ReminderTimes>((ref) async {
+  final prefs = await ref.watch(sharedPrefsProvider.future);
+  const defaults = ReminderTimes();
+  return ReminderTimes(
+    nudgeMinutes: prefs.getInt(reminderTimeNudgeKey) ?? defaults.nudgeMinutes,
+    weekSummaryMinutes:
+        prefs.getInt(reminderTimeWeekSummaryKey) ?? defaults.weekSummaryMinutes,
+    monthSummaryMinutes:
+        prefs.getInt(reminderTimeMonthSummaryKey) ??
+        defaults.monthSummaryMinutes,
+    returningMinutes:
+        prefs.getInt(reminderTimeReturningKey) ?? defaults.returningMinutes,
+    momentMinutes:
+        prefs.getInt(reminderTimeMomentKey) ?? defaults.momentMinutes,
+    quietStartMinutes: prefs.getInt(reminderTimeQuietStartKey),
+    quietEndMinutes: prefs.getInt(reminderTimeQuietEndKey),
+  );
+});
+
 /// Whether the first-launch explainer was already shown/answered.
 const notificationPromptedKey = 'notifications_prompted';
 
@@ -51,6 +82,28 @@ class NotificationActions extends Notifier<void> {
       kinds.map((k) => k.name).toList(),
     );
     ref.invalidate(notificationKindsProvider);
+  }
+
+  /// Persists the whole [ReminderTimes] set; null quiet-hours bounds are
+  /// removed so the provider reads them back as unset.
+  Future<void> setReminderTimes(ReminderTimes times) async {
+    final prefs = await ref.read(sharedPrefsProvider.future);
+    await prefs.setInt(reminderTimeNudgeKey, times.nudgeMinutes);
+    await prefs.setInt(reminderTimeWeekSummaryKey, times.weekSummaryMinutes);
+    await prefs.setInt(reminderTimeMonthSummaryKey, times.monthSummaryMinutes);
+    await prefs.setInt(reminderTimeMomentKey, times.momentMinutes);
+    await prefs.setInt(reminderTimeReturningKey, times.returningMinutes);
+    if (times.quietStartMinutes == null) {
+      await prefs.remove(reminderTimeQuietStartKey);
+    } else {
+      await prefs.setInt(reminderTimeQuietStartKey, times.quietStartMinutes!);
+    }
+    if (times.quietEndMinutes == null) {
+      await prefs.remove(reminderTimeQuietEndKey);
+    } else {
+      await prefs.setInt(reminderTimeQuietEndKey, times.quietEndMinutes!);
+    }
+    ref.invalidate(reminderTimesProvider);
   }
 
   /// Whether the first-launch prompt has already been answered. A legacy

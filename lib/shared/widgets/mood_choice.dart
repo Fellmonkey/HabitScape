@@ -29,45 +29,54 @@ class MoodChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return InkWell(
-      key: K.dayMomentMood(mood.name),
-      borderRadius: AppRadius.borderS,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: _shortLabel,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: AppMotion.quick,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-        decoration: BoxDecoration(
-          color: mood.color(context).withValues(alpha: selected ? 0.22 : 0.08),
-          borderRadius: AppRadius.borderS,
-          border: Border.all(
-            color: mood.color(context).withValues(alpha: selected ? 0.9 : 0.15),
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: mood.color(context),
-                shape: BoxShape.circle,
+      excludeSemantics: true,
+      child: InkWell(
+        key: K.dayMomentMood(mood.name),
+        borderRadius: AppRadius.borderS,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: AnimatedContainer(
+            duration: AppMotion.quick,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            decoration: BoxDecoration(
+              color: mood
+                  .color(context)
+                  .withValues(alpha: selected ? 0.22 : 0.08),
+              borderRadius: AppRadius.borderS,
+              border: Border.all(
+                width: selected ? 2 : 1,
+                color: mood
+                    .color(context)
+                    .withValues(alpha: selected ? 0.9 : 0.15),
               ),
             ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                _shortLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: selected
-                      ? mood.color(context)
-                      : theme.colorScheme.onSurface,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(mood.icon, size: 16, color: mood.color(context)),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    _shortLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: selected
+                          ? mood.color(context)
+                          : theme.colorScheme.onSurface,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

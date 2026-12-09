@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:habitscape/core/theme/app_colors.dart';
+import 'package:habitscape/core/utils/calendar_grid.dart';
 import 'package:habitscape/features/stats/presentation/widgets/heatmap_layout.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -156,6 +157,41 @@ void main() {
           sageColor: sageColor,
         ),
         onSurface.withValues(alpha: 0.08),
+      );
+    });
+  });
+
+  group('monthRects', () {
+    test('spans the weeks each month occupies, oldest first', () {
+      final grid = CalendarGrid.range(
+        first: DateTime.utc(2026, 1, 15),
+        last: DateTime.utc(2026, 3, 10),
+        today: DateTime.utc(2026, 3, 10),
+      );
+      const layout = HeatmapLayout();
+
+      final rects = monthRects(layout, grid.weeks);
+
+      expect(rects.map((r) => r.month), [
+        DateTime.utc(2026, 1, 1),
+        DateTime.utc(2026, 2, 1),
+        DateTime.utc(2026, 3, 1),
+      ]);
+      // Every rect covers all seven weekday rows.
+      for (final entry in rects) {
+        expect(entry.rect.top, layout.cellOffset(0, 0).dy);
+        expect(entry.rect.bottom, layout.cellOffset(0, 6).dy + layout.cellSize);
+      }
+      // Lefts strictly increase, starting at the first week column. (A
+      // month boundary falls mid-week, so neighbouring rects share that
+      // one column — they do not tile.)
+      expect(rects.first.rect.left, layout.cellOffset(0, 0).dx);
+      for (var i = 1; i < rects.length; i++) {
+        expect(rects[i].rect.left, greaterThan(rects[i - 1].rect.left));
+      }
+      expect(
+        rects.last.rect.right,
+        layout.cellOffset(grid.weeks.length - 1, 0).dx + layout.cellSize,
       );
     });
   });

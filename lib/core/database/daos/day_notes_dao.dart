@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+
 import '../../../domain/models/entities.dart';
 
 import '../app_database.dart';
@@ -92,6 +93,14 @@ class DayNotesDao extends DatabaseAccessor<AppDatabase>
           ..orderBy([(n) => OrderingTerm.desc(n.date)])
           ..limit(limit))
         .watch();
+  }
+
+  /// Watches every day note, newest first. Used by search, which needs to
+  /// scan the whole archive (unlike the capped echo stream above).
+  Stream<List<DayNote>> watchAllNotes() {
+    return (select(
+      dayNotes,
+    )..orderBy([(n) => OrderingTerm.desc(n.date)])).watch();
   }
 
   /// Watches whether any note is at or before [cutoff] — an existence check,

@@ -197,45 +197,42 @@ void main() {
       await db.close();
     });
 
-    test(
-      'seedMonthSummary fills the current month with habits, logs, moods and goals',
-      () async {
-        final seeder = DebugDataSeeder(db, clock: _FakeClock(pinned));
-        await seeder.seedMonthSummary();
+    test('seedMonthSummary fills the current month with habits, logs, moods and goals', () async {
+      final seeder = DebugDataSeeder(db, clock: _FakeClock(pinned));
+      await seeder.seedMonthSummary();
 
-        final today = pinned.toMidnight;
-        final monthStart = DateTime.utc(today.year, today.month, 1);
-        final monthEnd = today.add(const Duration(days: 1));
+      final today = pinned.toMidnight;
+      final monthStart = DateTime.utc(today.year, today.month, 1);
+      final monthEnd = today.add(const Duration(days: 1));
 
-        final habits = await db.habitsDao.getActiveHabits();
-        expect(habits, hasLength(2));
-        final strong = habits.firstWhere((h) => h.name == 'Чтение книг');
-        final weak = habits.firstWhere((h) => h.name == 'Бег');
+      final habits = await db.habitsDao.getActiveHabits();
+      expect(habits, hasLength(2));
+      final strong = habits.firstWhere((h) => h.name == 'Чтение книг');
+      final weak = habits.firstWhere((h) => h.name == 'Бег');
 
-        final logs = await db.habitLogsDao.getLogsInRange(
-          monthStart.unixSeconds,
-          monthEnd.unixSeconds,
-        );
-        // The strong habit is logged every elapsed day of the month.
-        final strongLogs = logs.where((l) => l.habitId == strong.id).toList();
-        expect(strongLogs.length, today.day);
-        // The weak habit lags clearly behind.
-        final weakLogs = logs.where((l) => l.habitId == weak.id).toList();
-        expect(weakLogs.length, lessThan(strongLogs.length));
+      final logs = await db.habitLogsDao.getLogsInRange(
+        monthStart.unixSeconds,
+        monthEnd.unixSeconds,
+      );
+      // The strong habit is logged every elapsed day of the month.
+      final strongLogs = logs.where((l) => l.habitId == strong.id).toList();
+      expect(strongLogs.length, today.day);
+      // The weak habit lags clearly behind.
+      final weakLogs = logs.where((l) => l.habitId == weak.id).toList();
+      expect(weakLogs.length, lessThan(strongLogs.length));
 
-        final notes = await db.dayNotesDao.getNotesInRange(
-          monthStart.unixSeconds,
-          monthEnd.unixSeconds,
-        );
-        expect(notes, isNotEmpty);
+      final notes = await db.dayNotesDao.getNotesInRange(
+        monthStart.unixSeconds,
+        monthEnd.unixSeconds,
+      );
+      expect(notes, isNotEmpty);
 
-        final goals = await db.monthlyGoalsDao.getGoalsForMonth(
-          monthStart.unixSeconds,
-        );
-        expect(goals, hasLength(3));
-        expect(goals.where((g) => g.isDone), hasLength(1));
-      },
-    );
+      final goals = await db.monthlyGoalsDao.getGoalsForMonth(
+        monthStart.unixSeconds,
+      );
+      expect(goals, hasLength(3));
+      expect(goals.where((g) => g.isDone), hasLength(1));
+    });
 
     test(
       'seedCapsulesAndIntentions fills capsules and weekly intentions',
@@ -280,40 +277,43 @@ void main() {
       expect(suggestions.single.actualBucket, TimeBucket.morning);
     });
 
-    test('seedArchivedHabits creates archived habits with life spans', () async {
-      final seeder = DebugDataSeeder(db, clock: _FakeClock(pinned));
-      await seeder.seedArchivedHabits();
+    test(
+      'seedArchivedHabits creates archived habits with life spans',
+      () async {
+        final seeder = DebugDataSeeder(db, clock: _FakeClock(pinned));
+        await seeder.seedArchivedHabits();
 
-      final all = await db.habitsDao.getAllHabits();
-      final archived = all.where((h) => h.isArchived).toList();
-      expect(
-        archived.map((h) => h.name),
-        containsAll(['Йога', 'Чтение книг', 'Медитация']),
-      );
+        final all = await db.habitsDao.getAllHabits();
+        final archived = all.where((h) => h.isArchived).toList();
+        expect(
+          archived.map((h) => h.name),
+          containsAll(['Йога', 'Чтение книг', 'Медитация']),
+        );
 
-      final logs = await db.habitLogsDao.getAllLogs();
-      expect(logs, hasLength(120)); // 90 + 30 done logs
+        final logs = await db.habitLogsDao.getAllLogs();
+        expect(logs, hasLength(120)); // 90 + 30 done logs
 
-      final lifecycles = computeHabitLifecycles(
-        habits: archived,
-        logs: logs,
-        now: pinned.toMidnight,
-      );
-      final yoga = lifecycles.singleWhere((l) => l.habit.name == 'Йога');
-      final reading = lifecycles.singleWhere(
-        (l) => l.habit.name == 'Чтение книг',
-      );
-      final meditation = lifecycles.singleWhere(
-        (l) => l.habit.name == 'Медитация',
-      );
+        final lifecycles = computeHabitLifecycles(
+          habits: archived,
+          logs: logs,
+          now: pinned.toMidnight,
+        );
+        final yoga = lifecycles.singleWhere((l) => l.habit.name == 'Йога');
+        final reading = lifecycles.singleWhere(
+          (l) => l.habit.name == 'Чтение книг',
+        );
+        final meditation = lifecycles.singleWhere(
+          (l) => l.habit.name == 'Медитация',
+        );
 
-      // Life spans: 120 and 45 days respectively; meditation never did anything.
-      expect(yoga.ageDays, 120);
-      expect(yoga.stabilityPct, closeTo(90 / 120 * 100, 0.01));
-      expect(reading.ageDays, 45);
-      expect(reading.stabilityPct, closeTo(30 / 45 * 100, 0.01));
-      expect(meditation.ageDays, 1);
-      expect(meditation.stabilityPct, 0.0);
-    });
+        // Life spans: 120 and 45 days respectively; meditation never did anything.
+        expect(yoga.ageDays, 120);
+        expect(yoga.stabilityPct, closeTo(90 / 120 * 100, 0.01));
+        expect(reading.ageDays, 45);
+        expect(reading.stabilityPct, closeTo(30 / 45 * 100, 0.01));
+        expect(meditation.ageDays, 1);
+        expect(meditation.stabilityPct, 0.0);
+      },
+    );
   });
 }

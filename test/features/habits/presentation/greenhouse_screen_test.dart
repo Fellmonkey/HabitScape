@@ -13,6 +13,7 @@ import 'package:habitscape/core/utils/date_helpers.dart';
 import 'package:habitscape/core/utils/time_bucket.dart';
 import 'package:habitscape/domain/enums.dart';
 import 'package:habitscape/domain/models/entities.dart';
+import 'package:habitscape/domain/scheduling.dart';
 import 'package:habitscape/domain/time_suggestion.dart';
 import 'package:habitscape/features/capsule/domain/capsule.dart';
 import 'package:habitscape/features/capsule/providers/letter_providers.dart';
@@ -20,6 +21,7 @@ import 'package:habitscape/features/habits/domain/echo.dart';
 import 'package:habitscape/features/habits/domain/month_summary.dart';
 import 'package:habitscape/features/habits/presentation/screens/greenhouse_screen.dart';
 import 'package:habitscape/features/habits/presentation/widgets/habit_card.dart';
+import 'package:habitscape/features/habits/presentation/widgets/habit_card_bits.dart';
 import 'package:habitscape/features/habits/providers/day_note_providers.dart';
 import 'package:habitscape/features/habits/providers/echo_providers.dart';
 import 'package:habitscape/features/habits/providers/habit_actions.dart';
@@ -28,7 +30,7 @@ import 'package:habitscape/features/habits/providers/month_goal_providers.dart';
 import 'package:habitscape/features/habits/providers/month_summary_providers.dart';
 import 'package:habitscape/features/week/domain/week_summary.dart';
 import 'package:habitscape/features/week/providers/week_providers.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide TimeOfDay;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../fixtures/test_db.dart';
@@ -856,6 +858,202 @@ void main() {
     // A second pump (fresh screen, same session) must not re-show it.
     await pumpGreenhouse(tester, habits: habits);
     expect(find.text('Скрыть выполненные'), findsNothing);
+
+    await disposeTree(tester);
+  });
+
+  testWidgets('quantified card shows progress and steppers', (tester) async {
+    final today = todayTimestamp();
+    final habit = makeHabit(
+      id: 1,
+      name: 'Вода',
+      timeOfDay: 'morning',
+    ).copyWith(targetValue: 8, targetUnit: 'стаканов', stepValue: 1);
+    final log = makeLog(
+      id: 1,
+      habitId: 1,
+      date: today,
+      status: LogStatus.pending,
+    ).copyWith(loggedValue: 3);
+
+    await pumpGreenhouse(tester, habits: [habit], logs: [log]);
+
+    expect(find.text('3 / 8 стаканов'), findsOneWidget);
+    final indicator = tester.widget<LinearProgressIndicator>(
+      find.byType(LinearProgressIndicator),
+    );
+    expect(indicator.value, closeTo(3 / 8, 0.001));
+    expect(find.byKey(K.habitIncrement(1)), findsOneWidget);
+    expect(find.byKey(K.habitDecrement(1)), findsOneWidget);
+    final before = tester.widget<Text>(find.text('Вода'));
+    expect(before.style?.decoration, isNot(TextDecoration.lineThrough));
+
+    await disposeTree(tester);
+  });
+
+  testWidgets('quantified card strikes the title at the target', (
+    tester,
+  ) async {
+    final today = todayTimestamp();
+    final habit = makeHabit(
+      id: 1,
+      name: 'Вода',
+      timeOfDay: 'morning',
+    ).copyWith(targetValue: 8, targetUnit: 'стаканов', stepValue: 1);
+    // Pending status with the value at the target still counts as done.
+    final doneLog = makeLog(
+      id: 1,
+      habitId: 1,
+      date: today,
+      status: LogStatus.pending,
+    ).copyWith(loggedValue: 8);
+
+    await pumpGreenhouse(tester, habits: [habit], logs: [doneLog]);
+
+    expect(find.text('8 / 8 стаканов'), findsOneWidget);
+    final atTarget = tester.widget<Text>(find.text('Вода'));
+    expect(atTarget.style?.decoration, TextDecoration.lineThrough);
+
+    await disposeTree(tester);
+  });
+
+  /// Seeds a quantified habit in the real database through the command
+  /// surface and returns it as the row class the board renders.
+  Future<Habit> seedQuantifiedGreenhouse({required int targetValue}) async {
+    final container = ProviderContainer(
+      overrides: [databaseProvider.overrideWithValue(db)],
+    );
+    final id = await container
+        .read(habitActionsProvider.notifier)
+        .createHabit(
+          name: 'Вода',
+          icon: HabitIcon.water,
+          frequency: HabitFrequency.decode('daily', '{}'),
+          timeOfDay: TimeOfDay.morning,
+          targetValue: targetValue,
+          targetUnit: 'стаканов',
+          stepValue: 2,
+        );
+    container.dispose();
+    return db.habitsDao.getHabit(id);
+  }
+
+  testWidgets('plus tap increments and minus tap decrements the value', (
+    tester,
+  ) async {
+    final habit = await seedQuantifiedGreenhouse(targetValue: 8);
+    final id = habit.id;
+
+    await pumpGreenhouse(
+      tester,
+      habits: [habit],
+      logsStream: db.habitLogsDao.watchLogsForDate(todayTimestamp()),
+    );
+
+    expect(find.text('0 / 8 стаканов'), findsOneWidget);
+    expect(find.byKey(K.habitDecrement(id)), findsNothing);
+
+    await tester.tap(find.byKey(K.habitIncrement(id)));
+    await tester.pumpAndSettle();
+
+    var logs = await db.habitLogsDao.getAllLogs();
+    expect(logs.single.loggedValue, 2);
+    expect(logs.single.status, LogStatus.pending);
+    expect(find.text('2 / 8 стаканов'), findsOneWidget);
+    expect(find.byKey(K.habitDecrement(id)), findsOneWidget);
+
+    await tester.tap(find.byKey(K.habitDecrement(id)));
+    await tester.pumpAndSettle();
+
+    // Back to zero: the entry is deleted, as if never touched.
+    expect(await db.habitLogsDao.getAllLogs(), isEmpty);
+
+    await disposeTree(tester);
+  });
+
+  testWidgets('reaching the target by taps opens undo sized to the card', (
+    tester,
+  ) async {
+    final habit = await seedQuantifiedGreenhouse(targetValue: 2);
+    final id = habit.id;
+
+    await pumpGreenhouse(
+      tester,
+      habits: [habit],
+      logsStream: db.habitLogsDao.watchLogsForDate(todayTimestamp()),
+    );
+
+    final cardSizeBeforeUndo = tester.getSize(find.byType(HabitCard));
+
+    await tester.tap(find.byKey(K.habitIncrement(id)));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Отменить'), findsOneWidget);
+    expect(tester.getSize(find.byType(HabitCard)), cardSizeBeforeUndo);
+    final struck = tester.widget<Text>(find.text('Вода'));
+    expect(struck.style?.decoration, TextDecoration.lineThrough);
+
+    await tester.tap(find.text('Отменить'));
+    await tester.pumpAndSettle();
+
+    expect(await db.habitLogsDao.getAllLogs(), isEmpty);
+
+    await disposeTree(tester);
+  });
+
+  testWidgets('check circle exposes toggled semantics with the habit title', (
+    tester,
+  ) async {
+    final today = todayTimestamp();
+    await pumpGreenhouse(
+      tester,
+      habits: [
+        makeHabit(id: 1, name: 'Сделано', timeOfDay: 'morning'),
+        makeHabit(id: 2, name: 'Пропущено', timeOfDay: 'evening'),
+      ],
+      logs: [
+        makeLog(
+          id: 1,
+          habitId: 1,
+          date: today,
+          status: LogStatus.done,
+          loggedHour: 8,
+        ),
+        makeLog(id: 2, habitId: 2, date: today, status: LogStatus.skip),
+      ],
+    );
+
+    final handle = tester.ensureSemantics();
+
+    Finder checkSemantics(int id) => find.descendant(
+      of: find.byKey(K.habitCheck(id)),
+      matching: find.byType(Semantics),
+    );
+    expect(
+      tester.getSemantics(checkSemantics(1).first),
+      isSemantics(
+        isButton: true,
+        hasToggledState: true,
+        isToggled: true,
+        label: 'Сделано',
+        value: 'выполнено',
+        hasTapAction: true,
+      ),
+    );
+    expect(
+      tester.getSemantics(checkSemantics(2).first),
+      isSemantics(
+        isButton: true,
+        hasToggledState: true,
+        isToggled: false,
+        label: 'Пропущено',
+        value: 'пропущено сегодня',
+        hasTapAction: true,
+      ),
+    );
+    expect(habitCheckStatusText(isDone: false, isSkip: false), 'не выполнено');
+    expect(habitCheckStatusText(isDone: true, isSkip: true), 'выполнено');
+    handle.dispose();
 
     await disposeTree(tester);
   });

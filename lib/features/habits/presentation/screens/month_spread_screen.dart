@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/keys.dart';
 import '../../../../core/services/month_spread_exporter.dart';
 import '../../../../core/services/png_share_contract.dart';
+import '../../../../core/settings/diagnostics_log.dart';
 import '../../../../core/settings/today.dart';
 import '../../../../core/theme/motion_tokens.dart';
 import '../../../../core/utils/date_helpers.dart';
@@ -20,7 +21,11 @@ import '../widgets/month_spread_view.dart';
 /// Month spread — the history screen: a calendar week-grid with mood
 /// colours, habit marks and the "one line about the day" feed.
 class MonthSpreadScreen extends ConsumerStatefulWidget {
-  const MonthSpreadScreen({super.key});
+  const MonthSpreadScreen({super.key, this.initialDateTs});
+
+  /// Opens the spread on the month containing this unix-seconds date
+  /// (e.g. deep-linked from search). Null opens the current month.
+  final int? initialDateTs;
 
   @override
   ConsumerState<MonthSpreadScreen> createState() => _MonthSpreadScreenState();
@@ -43,7 +48,9 @@ class _MonthSpreadScreenState extends ConsumerState<MonthSpreadScreen>
   @override
   void initState() {
     super.initState();
-    _month = ref.read(currentMonthStartProvider);
+    _month = widget.initialDateTs != null
+        ? firstOfMonth(dateFromUnix(widget.initialDateTs!))
+        : ref.read(currentMonthStartProvider);
   }
 
   int get _monthTs => _month.unixSeconds;
@@ -208,6 +215,8 @@ class _MonthSpreadScreenState extends ConsumerState<MonthSpreadScreen>
           context,
           error,
           prefix: 'Не удалось создать изображение',
+          diagnostics: ref.read(diagnosticsLogProvider),
+          source: 'month_spread_export',
         );
         return null;
       }(),

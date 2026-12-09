@@ -41,9 +41,9 @@ final letterProvider = StreamProvider.autoDispose.family<Letter?, int>((
 
 /// True once a note older than [AppConstants.staleNoteAfterDays] days exists.
 final hasOldNoteProvider = StreamProvider<bool>((ref) {
-  final cutoff = dateFromUnix(
-    ref.watch(todayProvider),
-  ).subtract(const Duration(days: AppConstants.staleNoteAfterDays)).unixSeconds;
+  final cutoff = dateFromUnix(ref.watch(todayProvider))
+      .subtract(const Duration(days: AppConstants.staleNoteAfterDays))
+      .unixSeconds;
   return ref.watch(repositoriesProvider).dayNotes.watchHasOldNote(cutoff);
 });
 

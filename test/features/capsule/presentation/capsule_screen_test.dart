@@ -164,9 +164,9 @@ void main() {
 
     expect(fakeActions.created, hasLength(1));
 
-    final days = dateFromUnix(
-      fakeActions.created.single.deliverAt,
-    ).difference(DateTime.now().toMidnight).inDays;
+    final days = dateFromUnix(fakeActions.created.single.deliverAt)
+        .difference(DateTime.now().toMidnight)
+        .inDays;
     expect(days, inInclusiveRange(360, 370));
   });
 

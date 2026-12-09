@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart' hide TimeOfDay;
 
 import '../../../../core/theme/app_palette.dart';
@@ -9,18 +10,28 @@ import '../../../../domain/scheduling.dart';
 
 /// Circular check indicator with color-coded states and a water-drop ripple
 /// burst on tap. The visible circle stays 28 px; the hit area is the
-/// standard 44 px so daily taps don't miss.
+/// standard 48 px so daily taps don't miss.
 class CheckCircle extends StatefulWidget {
   const CheckCircle({
     super.key,
     required this.isDone,
     required this.isSkip,
     required this.onTap,
+    this.semanticLabel,
+    this.onSkip,
   });
 
   final bool isDone;
   final bool isSkip;
   final VoidCallback onTap;
+
+  /// Habit title announced by assistive tech; the status word comes from
+  /// [habitCheckStatusText].
+  final String? semanticLabel;
+
+  /// Optional custom semantics action («Пропустить сегодня») for users who
+  /// cannot swipe; null hides the action.
+  final VoidCallback? onSkip;
 
   @override
   State<CheckCircle> createState() => _CheckCircleState();
@@ -77,67 +88,88 @@ class _CheckCircleState extends State<CheckCircle>
       fillColor = context.palette.greyBlue.withValues(alpha: 0.3);
       icon = Icons.pause_rounded;
     } else {
-      borderColor = Theme.of(
-        context,
-      ).colorScheme.onSurface.withValues(alpha: 0.25);
+      borderColor = Theme.of(context).colorScheme.onSurface
+          .withValues(alpha: 0.25);
       fillColor = null;
       icon = null;
     }
 
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      toggled: widget.isDone,
+      label: widget.semanticLabel ?? '',
+      value: habitCheckStatusText(isDone: widget.isDone, isSkip: widget.isSkip),
       onTap: _handleTap,
-      behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        width: 44,
-        height: 44,
-        child: Center(
-          child: SizedBox(
-            width: 28,
-            height: 28,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                AnimatedBuilder(
-                  animation: _dropController,
-                  builder: (context, child) {
-                    return Container(
-                      width: 28 * _ringScale.value,
-                      height: 28 * _ringScale.value,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: context.palette.emerald.withValues(
-                            alpha: _ringOpacity.value,
+      customSemanticsActions: widget.onSkip == null
+          ? null
+          : <CustomSemanticsAction, VoidCallback>{
+              const CustomSemanticsAction(label: 'Пропустить сегодня'):
+                  widget.onSkip!,
+            },
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: _handleTap,
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  AnimatedBuilder(
+                    animation: _dropController,
+                    builder: (context, child) {
+                      return Container(
+                        width: 28 * _ringScale.value,
+                        height: 28 * _ringScale.value,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: context.palette.emerald.withValues(
+                              alpha: _ringOpacity.value,
+                            ),
+                            width: 2.5,
                           ),
-                          width: 2.5,
                         ),
-                      ),
-                    );
-                  },
-                ),
-                AnimatedContainer(
-                  duration: AppMotion.base,
-                  curve: AppMotion.easeOutStrong,
-                  width: 28,
-                  height: 28,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: fillColor,
-                    border: fillColor == null
-                        ? Border.all(color: borderColor, width: 2)
+                      );
+                    },
+                  ),
+                  AnimatedContainer(
+                    duration: AppMotion.base,
+                    curve: AppMotion.easeOutStrong,
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: fillColor,
+                      border: fillColor == null
+                          ? Border.all(color: borderColor, width: 2)
+                          : null,
+                    ),
+                    child: icon != null
+                        ? Icon(icon, size: 18, color: Colors.white)
                         : null,
                   ),
-                  child: icon != null
-                      ? Icon(icon, size: 18, color: Colors.white)
-                      : null,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Status word announced for the check circle: done beats skip, everything
+/// else is simply not done yet.
+String habitCheckStatusText({required bool isDone, required bool isSkip}) {
+  if (isDone) return 'выполнено';
+  if (isSkip) return 'пропущено сегодня';
+  return 'не выполнено';
 }
 
 /// Pure display rules for a habit card, kept out of the card's build method.
@@ -147,6 +179,14 @@ bool habitShowsFrequencyBadge(Habit habit) {
       type == FrequencyType.xPerWeek ||
       type == FrequencyType.everyXDays ||
       type == FrequencyType.cycle;
+}
+
+/// Quantified subtitle: «3 / 8 стаканов» (unit omitted when the habit has
+/// none). [value] is today's accumulated amount, already optimistic-folded.
+String habitQuantifiedProgressText(Habit habit, int value) {
+  final unit = habit.targetUnit?.trim() ?? '';
+  final target = habit.targetValue ?? 0;
+  return unit.isEmpty ? '$value / $target' : '$value / $target $unit';
 }
 
 /// Card title: the name plus today's cycle label when the habit uses a cycle.

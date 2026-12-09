@@ -81,6 +81,14 @@ extension DayMoodVisuals on DayMood {
     DayMood.ok => context.palette.amber,
     DayMood.bad => context.palette.rose,
   };
+
+  /// Verified against the pinned material_ui fork: the `_alt` variants
+  /// exist for satisfied/neutral, but dissatisfied has no `_alt` glyph.
+  IconData get icon => switch (this) {
+    DayMood.good => Icons.sentiment_satisfied_alt,
+    DayMood.ok => Icons.sentiment_neutral,
+    DayMood.bad => Icons.sentiment_dissatisfied,
+  };
 }
 
 /// Presentation labels for the scheduling kernel. The kernel itself only

@@ -110,9 +110,9 @@ DateTime deliveryDate(DateTime from, CapsulePreset preset) {
 /// "a month ago" / "half a year ago" / "a year ago", derived from the actual
 /// gap between writing and delivery so any custom timing still reads well.
 String wroteAgoLabel(Letter letter) {
-  final days = dateFromUnix(
-    letter.deliverAt,
-  ).difference(letter.createdDate).inDays;
+  final days = dateFromUnix(letter.deliverAt)
+      .difference(letter.createdDate)
+      .inDays;
   if (days >= 320) return 'год назад';
   if (days >= 150) return 'полгода назад';
   return 'месяц назад';

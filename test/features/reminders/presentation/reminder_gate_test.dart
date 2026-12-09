@@ -10,6 +10,7 @@ import 'package:habitscape/core/notifications/reminder_settings.dart';
 import 'package:habitscape/core/router/app_router.dart';
 import 'package:habitscape/core/settings/exposure.dart';
 import 'package:habitscape/core/settings/shared_prefs.dart';
+import 'package:habitscape/core/settings/today.dart' show Clock, clockProvider;
 import 'package:habitscape/core/utils/date_helpers.dart';
 import 'package:habitscape/domain/enums.dart';
 import 'package:habitscape/domain/models/entities.dart';
@@ -29,6 +30,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../fixtures/test_db.dart';
 import '../../../fixtures/test_factories.dart';
 
+/// Pins the reminder clock to 06:00 today so the morning habit's first
+/// occurrence is today regardless of when the test runs.
+class _FixedMorningClock implements Clock {
+  const _FixedMorningClock();
+
+  @override
+  DateTime now() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day, 6);
+  }
+}
+
 class FakeReminderScheduler implements ReminderScheduler {
   final Map<int, ReminderSpec> specsById = {};
   final cancelled = <int>[];
@@ -43,11 +56,6 @@ class FakeReminderScheduler implements ReminderScheduler {
 
   @override
   Future<bool> permissionGranted() async => granted;
-
-  @override
-  Future<void> scheduleDaily(ReminderSpec spec) async {
-    specsById[spec.id] = spec;
-  }
 
   @override
   Future<void> scheduleOneShot(ReminderSpec spec) async {
@@ -67,7 +75,15 @@ class FakeReminderScheduler implements ReminderScheduler {
   }
 
   @override
-  void setNotificationTapHandler(void Function(String? payload) handler) {}
+  Future<List<int>> pendingNotificationIds() async => const [];
+
+  @override
+  void setNotificationResponseHandler(
+    void Function(ReminderResponse response) handler,
+  ) {}
+
+  @override
+  Future<ReminderResponse?> takeLaunchResponse() async => null;
 }
 
 void main() {
@@ -94,11 +110,12 @@ void main() {
       databaseProvider.overrideWithValue(db),
       sharedPrefsProvider.overrideWith((_) async => prefs),
       reminderSchedulerProvider.overrideWithValue(scheduler),
+      clockProvider.overrideWithValue(const _FixedMorningClock()),
       activeHabitsProvider.overrideWith(
         (ref) =>
             Stream.value([makeHabit(id: 1, name: 'Бег', timeOfDay: 'morning')]),
       ),
-      todayLogsProvider.overrideWith((ref) => logs),
+      currentWeekLogsProvider.overrideWith((ref) => logs),
       todayDayNoteProvider.overrideWith(
         (ref) => notes ?? Stream<DayNote?>.value(null),
       ),
@@ -145,31 +162,46 @@ void main() {
   ) async {
     await pumpGate(tester, logs: Stream.value(const []));
 
-    // Habit daily reminder + evening nudge + moment invite.
-    expect(scheduler.specsById.keys, containsAll([1001, 5000, 7000]));
-    expect(scheduler.specsById[1001]!.repeatsDaily, isTrue);
-    expect(scheduler.specsById[1001]!.hour, 8);
+    // First rolling habit occurrence + evening nudge + moment invite.
+    final occurrence = ReminderIds.habitOccurrence(1, 0);
+    expect(scheduler.specsById.keys, containsAll([occurrence, 5000, 7000]));
+    expect(scheduler.specsById[occurrence]!.repeatsDaily, isFalse);
+    expect(scheduler.specsById[occurrence]!.hour, 8);
     expect(scheduler.specsById[5000]!.hour, 20);
     expect(scheduler.specsById[7000]!.hour, 21);
   });
 
-  testWidgets('completing a habit cancels its reminder and the nudge', (
-    tester,
-  ) async {
-    final logsCtrl = StreamController<List<HabitLog>>();
-    await pumpGate(tester, logs: logsCtrl.stream);
-    expect(scheduler.specsById, contains(1001));
+  testWidgets(
+    'completing a habit drops only today\'s occurrence and the nudge',
+    (tester) async {
+      final logsCtrl = StreamController<List<HabitLog>>();
+      await pumpGate(tester, logs: logsCtrl.stream);
+      final occurrence = ReminderIds.habitOccurrence(1, 0);
+      expect(scheduler.specsById, contains(occurrence));
+      expect(scheduler.specsById[occurrence]!.date, DateTime.now().toMidnight);
 
-    logsCtrl.add([makeLog(habitId: 1, status: LogStatus.done)]);
-    await tester.pumpAndSettle();
+      logsCtrl.add([
+        makeLog(
+          habitId: 1,
+          status: LogStatus.done,
+          date: DateTime.now().toMidnight.unixSeconds,
+        ),
+      ]);
+      await tester.pumpAndSettle();
 
-    expect(scheduler.specsById.containsKey(1001), isFalse);
-    expect(scheduler.specsById.containsKey(5000), isFalse);
-    expect(scheduler.cancelled, containsAll([1001, 5000]));
-    expect(scheduler.specsById.containsKey(7000), isTrue);
+      // The first occurrence rolls to tomorrow (handled today drops only
+      // today's), while the evening nudge is cancelled outright.
+      expect(
+        scheduler.specsById[occurrence]!.date,
+        DateTime.now().toMidnight.add(const Duration(days: 1)),
+      );
+      expect(scheduler.specsById.containsKey(5000), isFalse);
+      expect(scheduler.cancelled, contains(5000));
+      expect(scheduler.specsById.containsKey(7000), isTrue);
 
-    await logsCtrl.close();
-  });
+      await logsCtrl.close();
+    },
+  );
 
   testWidgets("writing today's moment cancels the moment invite", (
     tester,
@@ -239,7 +271,10 @@ void main() {
       containsAll(['habit', 'nudge', 'weekSummary', 'monthSummary', 'moment']),
     );
     // All kinds are scheduled.
-    expect(scheduler.specsById.keys, containsAll([1001, 5000, 7000]));
+    expect(
+      scheduler.specsById.keys,
+      containsAll([ReminderIds.habitOccurrence(1, 0), 5000, 7000]),
+    );
   });
 
   testWidgets('first launch "only summaries" keeps habit reminders off', (
@@ -269,7 +304,10 @@ void main() {
       containsAll(['weekSummary', 'monthSummary', 'moment']),
     );
     expect(prefs.getStringList(notificationKindsKey), isNot(contains('habit')));
-    expect(scheduler.specsById.containsKey(1001), isFalse);
+    expect(
+      scheduler.specsById.containsKey(ReminderIds.habitOccurrence(1, 0)),
+      isFalse,
+    );
     expect(scheduler.specsById.containsKey(7000), isTrue);
   });
 

@@ -41,30 +41,83 @@ class YearPixelsGrid extends StatelessWidget {
         final cell = ((avail - _gap * (_cols - 1)) / _cols).clamp(4.0, 14.0);
         final height = 12 * (cell + _gap) + 8;
 
+        // Semantics overlay rows: one node per month that has mood data up
+        // to today, counting each mood over that month's row.
+        final firstDay = first.toMidnight;
+        final rowLabels = <({double top, String label})>[];
+        for (var m = 0; m < 12; m++) {
+          final monthStart = shiftMonths(firstDay, m);
+          var good = 0, ok = 0, bad = 0;
+          for (final entry in moodByDay.entries) {
+            final date = entry.key.toMidnight;
+            if (date.year != monthStart.year ||
+                date.month != monthStart.month) {
+              continue;
+            }
+            if (date.isAfter(todayDay)) continue;
+            switch (entry.value) {
+              case DayMood.good:
+                good++;
+              case DayMood.ok:
+                ok++;
+              case DayMood.bad:
+                bad++;
+            }
+          }
+          if (good + ok + bad == 0) continue;
+          rowLabels.add((
+            top: 6.0 + m * (cell + _gap),
+            label:
+                '${monthNames[monthStart.month]} ${monthStart.year}: '
+                'хорошо — $good, так себе — $ok, плохо — $bad',
+          ));
+        }
+
         return SizedBox(
           height: height,
           width: constraints.maxWidth,
-          child: CustomPaint(
-            key: K.yearPixelsGrid,
-            painter: _PixelsPainter(
-              moodByDay: moodByDay,
-              first: first.toMidnight,
-              today: todayDay,
-              cellSize: cell,
-              gap: _gap,
-              gutter: _gutter,
-              goodColor: context.palette.sage,
-              okColor: context.palette.amber,
-              badColor: context.palette.rose,
-              emptyColor: theme.colorScheme.surfaceContainerHighest.withValues(
-                alpha: 0.35,
+          child: Stack(
+            children: [
+              ExcludeSemantics(
+                child: CustomPaint(
+                  key: K.yearPixelsGrid,
+                  painter: _PixelsPainter(
+                    moodByDay: moodByDay,
+                    first: first.toMidnight,
+                    today: todayDay,
+                    cellSize: cell,
+                    gap: _gap,
+                    gutter: _gutter,
+                    goodColor: context.palette.sage,
+                    okColor: context.palette.amber,
+                    badColor: context.palette.rose,
+                    emptyColor: theme.colorScheme.surfaceContainerHighest
+                        .withValues(alpha: 0.35),
+                    futureColor: theme.colorScheme.onSurface.withValues(
+                      alpha: 0.1,
+                    ),
+                    todayColor: theme.colorScheme.primary,
+                    monthLabelStyle: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 10,
+                    ),
+                  ),
+                ),
               ),
-              futureColor: theme.colorScheme.onSurface.withValues(alpha: 0.1),
-              todayColor: theme.colorScheme.primary,
-              monthLabelStyle: theme.textTheme.labelSmall?.copyWith(
-                fontSize: 10,
-              ),
-            ),
+              for (final row in rowLabels)
+                Positioned(
+                  left: 0,
+                  top: row.top,
+                  width: constraints.maxWidth,
+                  height: cell,
+                  child: IgnorePointer(
+                    child: Semantics(
+                      container: true,
+                      label: row.label,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ),
+            ],
           ),
         );
       },

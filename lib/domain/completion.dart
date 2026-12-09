@@ -162,12 +162,41 @@ List<DayCompletion> computeDailyCompletion({
   ).days;
 }
 
-LogStatus? _statusFor(List<HabitLog>? dayLogs, int habitId) {
+HabitLog? _logFor(List<HabitLog>? dayLogs, int habitId) {
   if (dayLogs == null) return null;
   for (final log in dayLogs) {
-    if (log.habitId == habitId) return log.status;
+    if (log.habitId == habitId) return log;
   }
   return null;
+}
+
+/// Whether [log] counts as completed for [habit].
+///
+/// Binary habits: only an explicit `done` counts. Quantified habits: the
+/// accumulated value reaching the target counts even when the stored status
+/// is still `pending` (partial logging writes `pending` until the target is
+/// hit), and an explicit `done` also counts (e.g. swipe-right "complete"),
+/// so imported/legacy rows stay correct either way. A skip never counts.
+bool logCountsAsDone(Habit habit, HabitLog? log) {
+  if (log == null || log.status == LogStatus.skip) return false;
+  if (habit.isQuantified) {
+    return log.status == LogStatus.done ||
+        (log.loggedValue ?? 0) >= habit.targetValue!;
+  }
+  return log.status == LogStatus.done;
+}
+
+/// 0.0…1.0 progress of one day's log toward the habit's goal. Binary:
+/// done ? 1 : 0. Quantified: value/target clamped to [0, 1].
+double logProgress(Habit habit, HabitLog? log) {
+  if (habit.isQuantified) {
+    if (log == null || log.status == LogStatus.skip) return 0;
+    if (log.status == LogStatus.done) return 1;
+    final value = log.loggedValue ?? 0;
+    final progress = value / habit.targetValue!;
+    return progress.clamp(0.0, 1.0);
+  }
+  return log != null && logCountsAsDone(habit, log) ? 1.0 : 0.0;
 }
 
 /// Completion measure of one habit over [start, end) — [end] exclusive.
@@ -227,11 +256,11 @@ Completion habitCompletion({
       if (!isExpectedToday(habit, day)) continue;
       expected++;
       final counts = habitCounts.putIfAbsent(habit.id, _HabitCounts.new);
-      final status = _statusFor(dayLogs, habit.id);
-      if (status == LogStatus.done) {
+      final log = _logFor(dayLogs, habit.id);
+      if (logCountsAsDone(habit, log)) {
         done++;
         counts.done++;
-      } else if (status == LogStatus.skip) {
+      } else if (log?.status == LogStatus.skip) {
         skipped++;
         counts.skipped++;
       }

@@ -14,4 +14,10 @@ class RussianReminderChannelLabels implements ReminderChannelLabels {
 
   @override
   String get reflection => 'Рефлексия';
+
+  @override
+  String get doneAction => 'Готово';
+
+  @override
+  String get snoozeAction => 'Позже';
 }

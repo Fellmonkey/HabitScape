@@ -159,8 +159,8 @@ class _DayMomentComposerState extends ConsumerState<DayMomentComposer> {
                   ),
                   const SizedBox(width: 8),
                   SizedBox(
-                    width: 44,
-                    height: 44,
+                    width: 48,
+                    height: 48,
                     child: IconButton.filled(
                       key: K.dayMomentSave,
                       tooltip: 'Сохранить',

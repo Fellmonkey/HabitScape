@@ -9,7 +9,6 @@ import 'enums.dart';
 class Habits extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text().withLength(min: 1, max: 200)();
-  TextColumn get category => text().withDefault(const Constant('general'))();
   TextColumn get icon => text().withDefault(const Constant('check'))();
   TextColumn get frequencyType => text().withDefault(const Constant('daily'))();
   TextColumn get frequencyValue => text().withDefault(const Constant('{}'))();
@@ -17,6 +16,21 @@ class Habits extends Table {
   BoolColumn get isFocus => boolean().withDefault(const Constant(false))();
   BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
   IntColumn get createdAt => integer()();
+
+  /// Quantified-habit target per expected day; null = binary habit.
+  IntColumn get targetValue => integer().nullable()();
+  TextColumn get targetUnit => text().withLength(max: 30).nullable()();
+
+  /// Amount one increment adds to today's value (≥1 by construction).
+  IntColumn get stepValue => integer().withDefault(const Constant(1))();
+
+  /// Manual board order within a day-group. All-zero legacy rows fall back
+  /// to creation order via the DAO/domain tie-breaks.
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+
+  /// Exact reminder time in minutes since midnight (0–1439); null = fall
+  /// back to the [timeOfDay] bucket.
+  IntColumn get reminderMinutes => integer().nullable()();
 }
 
 /// One row per day: moment + day mood + time quality (1–5).
@@ -87,4 +101,24 @@ class HabitLogs extends Table {
       .withDefault(const Constant('pending'))
       .map(const LogStatusConverter())();
   IntColumn get loggedHour => integer().nullable()();
+
+  /// Accumulated value for quantified habits; null for binary/legacy logs.
+  /// A quantified log "counts as done" when this reaches the habit target
+  /// (see `logCountsAsDone` in domain/completion.dart).
+  IntColumn get loggedValue => integer().nullable()();
+
+  /// Free-form comment on this day's entry (why skipped, how it went).
+  TextColumn get note => text().nullable()();
+}
+
+/// Single-slot pre-import snapshot of the whole database (plaintext backup
+/// payload). Deliberately NOT cleared by `DatabaseReset`: the snapshot must
+/// survive the replace-import it protects. Deleting user data erases the
+/// snapshot at the repository level, in the same transaction.
+@TableIndex(name: 'idx_backup_snapshots_created_at', columns: {#createdAt})
+@UseRowClass(BackupSnapshot)
+class BackupSnapshots extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get createdAt => integer()();
+  BlobColumn get payload => blob()();
 }

@@ -16,6 +16,23 @@ class IdListDiff<T, K> {
     return true;
   }
 
+  /// Whether both lists hold the same id multiset, ignoring order. Used when
+  /// a pure reorder should replace the list wholesale instead of animating
+  /// individual inserts/removals that would not converge.
+  bool sameIds(List<T> a, List<T> b) {
+    if (a.length != b.length) return false;
+    final counts = <K, int>{};
+    for (final item in a) {
+      counts[idOf(item)] = (counts[idOf(item)] ?? 0) + 1;
+    }
+    for (final item in b) {
+      final remaining = counts[idOf(item)];
+      if (remaining == null || remaining == 0) return false;
+      counts[idOf(item)] = remaining - 1;
+    }
+    return true;
+  }
+
   /// How many operations to apply in one animation wave: large diffs are
   /// split into roughly three waves, small ones apply at once.
   int batchSize(List<T> current, List<T> next, {int threshold = 8}) {

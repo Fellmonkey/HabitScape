@@ -9,6 +9,8 @@ import '../../features/habits/presentation/screens/archived_habits_screen.dart';
 import '../../features/habits/presentation/screens/greenhouse_screen.dart';
 import '../../features/habits/presentation/screens/habit_detail_screen.dart';
 import '../../features/habits/presentation/screens/month_spread_screen.dart';
+import '../../features/habits/presentation/screens/reorder_habits_screen.dart';
+import '../../features/search/presentation/screens/search_screen.dart';
 import '../../features/settings/presentation/screens/changelog_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/stats/presentation/screens/stats_screen.dart';
@@ -78,7 +80,25 @@ GoRouter buildAppRouter({
         path: '/month',
         pageBuilder: (context, state) => _motionPage(
           name: state.uri.toString(),
-          child: const MonthSpreadScreen(),
+          child: MonthSpreadScreen(
+            initialDateTs: int.tryParse(
+              state.uri.queryParameters['date'] ?? '',
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/search',
+        pageBuilder: (context, state) => _motionPage(
+          name: state.uri.toString(),
+          child: const SearchScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/reorder-habits',
+        pageBuilder: (context, state) => _motionPage(
+          name: state.uri.toString(),
+          child: const ReorderHabitsScreen(),
         ),
       ),
       GoRoute(

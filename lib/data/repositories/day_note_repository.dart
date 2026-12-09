@@ -22,6 +22,8 @@ class DayNoteRepository {
   Stream<List<DayNote>> watchEchoCandidates({int limit = 365}) =>
       _dao.watchEchoCandidates(limit: limit);
 
+  Stream<List<DayNote>> watchAll() => _dao.watchAllNotes();
+
   Stream<bool> watchHasOldNote(int cutoff) => _dao.watchHasOldNote(cutoff);
 
   Future<bool> hasAnyNote() => _dao.hasAnyNote();

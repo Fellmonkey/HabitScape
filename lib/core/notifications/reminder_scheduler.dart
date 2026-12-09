@@ -18,9 +18,6 @@ abstract interface class ReminderScheduler {
   /// Whether notifications are currently allowed by the OS.
   Future<bool> permissionGranted();
 
-  /// Schedules a repeating daily reminder at the spec's time.
-  Future<void> scheduleDaily(ReminderSpec spec);
-
   /// Schedules a one-shot reminder at the spec's [ReminderSpec.date].
   Future<void> scheduleOneShot(ReminderSpec spec);
 
@@ -28,9 +25,21 @@ abstract interface class ReminderScheduler {
 
   Future<void> cancelAll();
 
-  /// Registers the callback invoked when the user taps a notification; the
-  /// payload string is passed through.
-  void setNotificationTapHandler(void Function(String? payload) handler);
+  /// Ids of the notifications the OS still has pending. The sync layer uses
+  /// this once per session to seed (and then cancel) orphaned schedules
+  /// left over from a previous install state.
+  Future<List<int>> pendingNotificationIds();
+
+  /// Registers the callback invoked when the user taps a notification or
+  /// one of its inline actions.
+  void setNotificationResponseHandler(
+    void Function(ReminderResponse response) handler,
+  );
+
+  /// The response that launched the app from a notification, if any. The
+  /// caller replays it exactly once (e.g. tapping Done while the app was
+  /// killed must still log the habit).
+  Future<ReminderResponse?> takeLaunchResponse();
 }
 
 /// Production implementation backed by `flutter_local_notifications`.
@@ -41,7 +50,7 @@ class LocalNotificationsReminderScheduler implements ReminderScheduler {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
-  void Function(String?)? _tapHandler;
+  void Function(ReminderResponse)? _responseHandler;
 
   static const _channelHabits = 'habits';
   static const _channelSummaries = 'summaries';
@@ -57,10 +66,22 @@ class LocalNotificationsReminderScheduler implements ReminderScheduler {
     await _plugin.initialize(
       settings: settings,
       onDidReceiveNotificationResponse: (response) {
-        _tapHandler?.call(response.payload);
+        _responseHandler?.call(_toDomainResponse(response));
       },
     );
     _initialized = true;
+  }
+
+  ReminderResponse _toDomainResponse(NotificationResponse response) {
+    return ReminderResponse(
+      payload: response.payload,
+      notificationId: response.id,
+      action: switch (response.actionId) {
+        'done' => ReminderAction.done,
+        'snooze' => ReminderAction.snooze,
+        _ => null,
+      },
+    );
   }
 
   Future<void> _ensureTimeZone() async {
@@ -93,10 +114,10 @@ class LocalNotificationsReminderScheduler implements ReminderScheduler {
     return (await android?.areNotificationsEnabled()) ?? true;
   }
 
-  /// Channel by id range: habits (1000–4999), reflection nudges (5000+,
-  /// 7000+), summaries (6000–6999).
+  /// Channel by id range: habit occurrences/snoozes (100000+), summaries
+  /// (6000–6999), everything else is reflection.
   String _channelFor(int id) {
-    if (id >= 1000 && id < 5000) return _channelHabits;
+    if (id >= ReminderIds.habitOccurrenceBase) return _channelHabits;
     if (id >= 6000 && id < 7000) return _channelSummaries;
     return _channelReflection;
   }
@@ -112,40 +133,24 @@ class LocalNotificationsReminderScheduler implements ReminderScheduler {
         },
         importance: Importance.defaultImportance,
         priority: Priority.defaultPriority,
+        // Inline Done/Later only make sense for habit reminders. Both
+        // actions open the app (showsUserInterface) so the response lands
+        // on the registered handler either way.
+        actions: spec.kind == ReminderKind.habit
+            ? [
+                AndroidNotificationAction(
+                  'done',
+                  labels.doneAction,
+                  showsUserInterface: true,
+                ),
+                AndroidNotificationAction(
+                  'snooze',
+                  labels.snoozeAction,
+                  showsUserInterface: true,
+                ),
+              ]
+            : null,
       ),
-    );
-  }
-
-  /// The next local occurrence of [hour]:[minute] (today if still ahead,
-  /// otherwise tomorrow).
-  tz.TZDateTime _nextInstanceOf(int hour, int minute) {
-    final now = tz.TZDateTime.now(tz.local);
-    var scheduled = tz.TZDateTime(
-      tz.local,
-      now.year,
-      now.month,
-      now.day,
-      hour,
-      minute,
-    );
-    if (!scheduled.isAfter(now)) {
-      scheduled = scheduled.add(const Duration(days: 1));
-    }
-    return scheduled;
-  }
-
-  @override
-  Future<void> scheduleDaily(ReminderSpec spec) async {
-    await initialize();
-    await _plugin.zonedSchedule(
-      id: spec.id,
-      title: spec.title,
-      body: spec.body,
-      scheduledDate: _nextInstanceOf(spec.hour, spec.minute),
-      notificationDetails: _detailsFor(spec),
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      matchDateTimeComponents: DateTimeComponents.time,
-      payload: spec.payload,
     );
   }
 
@@ -185,8 +190,27 @@ class LocalNotificationsReminderScheduler implements ReminderScheduler {
   }
 
   @override
-  void setNotificationTapHandler(void Function(String? payload) handler) {
-    _tapHandler = handler;
+  Future<List<int>> pendingNotificationIds() async {
+    await initialize();
+    final pending = await _plugin.pendingNotificationRequests();
+    return [for (final request in pending) request.id];
+  }
+
+  @override
+  void setNotificationResponseHandler(
+    void Function(ReminderResponse response) handler,
+  ) {
+    _responseHandler = handler;
+  }
+
+  @override
+  Future<ReminderResponse?> takeLaunchResponse() async {
+    await initialize();
+    final details = await _plugin.getNotificationAppLaunchDetails();
+    if (details == null || !details.didNotificationLaunchApp) return null;
+    final response = details.notificationResponse;
+    if (response == null) return null;
+    return _toDomainResponse(response);
   }
 }
 
@@ -205,9 +229,6 @@ class NoopReminderScheduler implements ReminderScheduler {
   Future<bool> permissionGranted() async => true;
 
   @override
-  Future<void> scheduleDaily(ReminderSpec spec) async {}
-
-  @override
   Future<void> scheduleOneShot(ReminderSpec spec) async {}
 
   @override
@@ -217,5 +238,13 @@ class NoopReminderScheduler implements ReminderScheduler {
   Future<void> cancelAll() async {}
 
   @override
-  void setNotificationTapHandler(void Function(String? payload) handler) {}
+  Future<List<int>> pendingNotificationIds() async => const [];
+
+  @override
+  void setNotificationResponseHandler(
+    void Function(ReminderResponse response) handler,
+  ) {}
+
+  @override
+  Future<ReminderResponse?> takeLaunchResponse() async => null;
 }

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../domain/enums.dart';
 import '../utils/date_helpers.dart';
 
@@ -12,7 +14,6 @@ class Habit {
   const Habit({
     required this.id,
     required this.name,
-    required this.category,
     required this.icon,
     required this.frequencyType,
     required this.frequencyValue,
@@ -20,11 +21,15 @@ class Habit {
     required this.isFocus,
     required this.isArchived,
     required this.createdAt,
+    this.targetValue,
+    this.targetUnit,
+    this.stepValue = 1,
+    this.sortOrder = 0,
+    this.reminderMinutes,
   });
 
   final int id;
   final String name;
-  final String category;
   final String icon;
   final String frequencyType;
   final String frequencyValue;
@@ -32,6 +37,21 @@ class Habit {
   final bool isFocus;
   final bool isArchived;
   final int createdAt;
+
+  /// Quantified target per expected day; null = binary habit.
+  final int? targetValue;
+  final String? targetUnit;
+
+  /// Amount one increment adds to today's logged value.
+  final int stepValue;
+
+  /// Manual board order within a day-group (tie-break: createdAt, id).
+  final int sortOrder;
+
+  /// Exact reminder time, minutes since midnight; null = time-of-day bucket.
+  final int? reminderMinutes;
+
+  bool get isQuantified => targetValue != null && targetValue! > 0;
 
   /// Storage seconds are an implementation detail; consumers that need a
   /// calendar value read this instead of converting the raw field themselves.
@@ -43,20 +63,23 @@ class Habit {
       other is Habit &&
           id == other.id &&
           name == other.name &&
-          category == other.category &&
           icon == other.icon &&
           frequencyType == other.frequencyType &&
           frequencyValue == other.frequencyValue &&
           timeOfDay == other.timeOfDay &&
           isFocus == other.isFocus &&
           isArchived == other.isArchived &&
-          createdAt == other.createdAt;
+          createdAt == other.createdAt &&
+          targetValue == other.targetValue &&
+          targetUnit == other.targetUnit &&
+          stepValue == other.stepValue &&
+          sortOrder == other.sortOrder &&
+          reminderMinutes == other.reminderMinutes;
 
   @override
   int get hashCode => Object.hash(
     id,
     name,
-    category,
     icon,
     frequencyType,
     frequencyValue,
@@ -64,12 +87,16 @@ class Habit {
     isFocus,
     isArchived,
     createdAt,
+    targetValue,
+    targetUnit,
+    stepValue,
+    sortOrder,
+    reminderMinutes,
   );
 
   Habit copyWith({
     int? id,
     String? name,
-    String? category,
     String? icon,
     String? frequencyType,
     String? frequencyValue,
@@ -77,11 +104,15 @@ class Habit {
     bool? isFocus,
     bool? isArchived,
     int? createdAt,
+    int? targetValue,
+    String? targetUnit,
+    int? stepValue,
+    int? sortOrder,
+    int? reminderMinutes,
   }) {
     return Habit(
       id: id ?? this.id,
       name: name ?? this.name,
-      category: category ?? this.category,
       icon: icon ?? this.icon,
       frequencyType: frequencyType ?? this.frequencyType,
       frequencyValue: frequencyValue ?? this.frequencyValue,
@@ -89,6 +120,11 @@ class Habit {
       isFocus: isFocus ?? this.isFocus,
       isArchived: isArchived ?? this.isArchived,
       createdAt: createdAt ?? this.createdAt,
+      targetValue: targetValue ?? this.targetValue,
+      targetUnit: targetUnit ?? this.targetUnit,
+      stepValue: stepValue ?? this.stepValue,
+      sortOrder: sortOrder ?? this.sortOrder,
+      reminderMinutes: reminderMinutes ?? this.reminderMinutes,
     );
   }
 }
@@ -100,6 +136,8 @@ class HabitLog {
     required this.date,
     required this.status,
     this.loggedHour,
+    this.loggedValue,
+    this.note,
   });
 
   final int id;
@@ -107,6 +145,12 @@ class HabitLog {
   final int date;
   final LogStatus status;
   final int? loggedHour;
+
+  /// Accumulated value for quantified habits; null for binary logs.
+  final int? loggedValue;
+
+  /// Free-form comment on this day's entry.
+  final String? note;
 
   @override
   bool operator ==(Object other) =>
@@ -116,10 +160,13 @@ class HabitLog {
           habitId == other.habitId &&
           date == other.date &&
           status == other.status &&
-          loggedHour == other.loggedHour;
+          loggedHour == other.loggedHour &&
+          loggedValue == other.loggedValue &&
+          note == other.note;
 
   @override
-  int get hashCode => Object.hash(id, habitId, date, status, loggedHour);
+  int get hashCode =>
+      Object.hash(id, habitId, date, status, loggedHour, loggedValue, note);
 
   HabitLog copyWith({
     int? id,
@@ -127,6 +174,8 @@ class HabitLog {
     int? date,
     LogStatus? status,
     int? loggedHour,
+    int? loggedValue,
+    String? note,
   }) {
     return HabitLog(
       id: id ?? this.id,
@@ -134,6 +183,8 @@ class HabitLog {
       date: date ?? this.date,
       status: status ?? this.status,
       loggedHour: loggedHour ?? this.loggedHour,
+      loggedValue: loggedValue ?? this.loggedValue,
+      note: note ?? this.note,
     );
   }
 }
@@ -288,6 +339,40 @@ class Letter {
       openedAt: openedAt ?? this.openedAt,
       reaction: reaction ?? this.reaction,
       reply: reply ?? this.reply,
+    );
+  }
+}
+
+/// One pre-import snapshot row: the whole database as backup-payload bytes.
+/// Equality deliberately ignores payload bytes (nothing in domain compares
+/// snapshots); id + createdAt + payload length identify a snapshot.
+class BackupSnapshot {
+  const BackupSnapshot({
+    required this.id,
+    required this.createdAt,
+    required this.payload,
+  });
+
+  final int id;
+  final int createdAt;
+  final Uint8List payload;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BackupSnapshot &&
+          id == other.id &&
+          createdAt == other.createdAt &&
+          payload.length == other.payload.length;
+
+  @override
+  int get hashCode => Object.hash(id, createdAt, payload.length);
+
+  BackupSnapshot copyWith({int? id, int? createdAt, Uint8List? payload}) {
+    return BackupSnapshot(
+      id: id ?? this.id,
+      createdAt: createdAt ?? this.createdAt,
+      payload: payload ?? this.payload,
     );
   }
 }

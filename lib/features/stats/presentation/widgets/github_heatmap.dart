@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart' hide TimeOfDay;
 import '../../../../core/theme/app_palette.dart';
 import '../../../../core/theme/motion_tokens.dart';
 import '../../../../core/utils/calendar_grid.dart';
+import '../../../../core/utils/date_helpers.dart';
 import '../../../../core/utils/localized_dates.dart';
 import '../../../../domain/completion.dart';
 import 'heatmap_layout.dart';
@@ -86,6 +87,21 @@ class _GithubHeatmapState extends State<GithubHeatmap> {
     final layout = HeatmapLayout(cellSize: cellSize, gap: gap);
     final totalSize = layout.sizeFor(weekCount);
 
+    // Semantics overlay data: one pooled measure per calendar month, plus
+    // the count of perfect days (every expectation met) in that month.
+    final pooled = poolCompletionByMonth(days);
+    final perfectByMonth = <DateTime, int>{};
+    for (final day in days) {
+      if (day.hasExpectation && day.ratio == 1.0) {
+        final key = firstOfMonth(day.date);
+        perfectByMonth[key] = (perfectByMonth[key] ?? 0) + 1;
+      }
+    }
+    final todayMonth = widget.today == null
+        ? null
+        : firstOfMonth(widget.today!.toMidnight);
+    final overlayRects = monthRects(layout, grid.weeks);
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final viewport = constraints.maxWidth;
@@ -127,24 +143,49 @@ class _GithubHeatmapState extends State<GithubHeatmap> {
                 }
               }
             },
-            child: CustomPaint(
-              size: totalSize,
-              painter: _HeatmapPainter(
-                days: days,
-                grid: grid,
-                layout: layout,
-                today: widget.today,
-                todayColor: theme.colorScheme.primary,
-                doneColor: context.palette.emerald,
-                sageColor: context.palette.sage,
-                weekdayLabelStyle: theme.textTheme.labelSmall?.copyWith(
-                  fontSize: 10,
+            child: Stack(
+              children: [
+                ExcludeSemantics(
+                  child: CustomPaint(
+                    size: totalSize,
+                    painter: _HeatmapPainter(
+                      days: days,
+                      grid: grid,
+                      layout: layout,
+                      today: widget.today,
+                      todayColor: theme.colorScheme.primary,
+                      doneColor: context.palette.emerald,
+                      sageColor: context.palette.sage,
+                      weekdayLabelStyle: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 10,
+                      ),
+                      monthLabelStyle: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 11,
+                      ),
+                      onSurface: theme.colorScheme.onSurface,
+                    ),
+                  ),
                 ),
-                monthLabelStyle: theme.textTheme.labelSmall?.copyWith(
-                  fontSize: 11,
-                ),
-                onSurface: theme.colorScheme.onSurface,
-              ),
+                // One semantics node per pooled month over the painted
+                // grid: the canvas itself is silent to screen readers.
+                for (final entry in overlayRects)
+                  if (pooled.containsKey(entry.month))
+                    Positioned.fromRect(
+                      rect: entry.rect,
+                      child: IgnorePointer(
+                        child: Semantics(
+                          container: true,
+                          label: _heatmapMonthLabel(
+                            entry.month,
+                            pooled[entry.month]!,
+                            perfectByMonth[entry.month] ?? 0,
+                            isTodayMonth: entry.month == todayMonth,
+                          ),
+                          child: const SizedBox.expand(),
+                        ),
+                      ),
+                    ),
+              ],
             ),
           ),
         );
@@ -279,6 +320,22 @@ class _HeatmapPainter extends CustomPainter {
   }
 }
 
+/// Screen-reader label for one month of the heatmap: the pooled completion
+/// percent, how many days were perfect, and a "today" suffix for the
+/// current month.
+String _heatmapMonthLabel(
+  DateTime month,
+  Completion pooled,
+  int perfectDays, {
+  required bool isTodayMonth,
+}) {
+  final pct = pooled.percent?.round() ?? 0;
+  final label =
+      '${monthNames[month.month]} ${month.year}: $pct% привычек выполнено, '
+      'идеальных дней: $perfectDays';
+  return isTodayMonth ? '$label, сегодня' : label;
+}
+
 /// Small legend for the heatmap ("Less → More").
 class HeatmapLegend extends StatelessWidget {
   const HeatmapLegend({super.key});
@@ -286,30 +343,35 @@ class HeatmapLegend extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        Text('Меньше', style: theme.textTheme.labelSmall),
-        const SizedBox(width: 6),
-        for (var i = 0; i < heatmapIntensityTiers.length; i++) ...[
-          Container(
-            width: 12,
-            height: 12,
-            margin: const EdgeInsets.symmetric(horizontal: 1.5),
-            decoration: BoxDecoration(
-              color: heatmapTierFill(
-                i,
-                onSurface: theme.colorScheme.onSurface,
-                doneColor: context.palette.emerald,
-                sageColor: context.palette.sage,
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: 'Легенда: интенсивность цвета — доля выполненных привычек',
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Text('Меньше', style: theme.textTheme.labelSmall),
+          const SizedBox(width: 6),
+          for (var i = 0; i < heatmapIntensityTiers.length; i++) ...[
+            Container(
+              width: 12,
+              height: 12,
+              margin: const EdgeInsets.symmetric(horizontal: 1.5),
+              decoration: BoxDecoration(
+                color: heatmapTierFill(
+                  i,
+                  onSurface: theme.colorScheme.onSurface,
+                  doneColor: context.palette.emerald,
+                  sageColor: context.palette.sage,
+                ),
+                borderRadius: BorderRadius.circular(2.5),
               ),
-              borderRadius: BorderRadius.circular(2.5),
             ),
-          ),
+          ],
+          const SizedBox(width: 6),
+          Text('Больше', style: theme.textTheme.labelSmall),
         ],
-        const SizedBox(width: 6),
-        Text('Больше', style: theme.textTheme.labelSmall),
-      ],
+      ),
     );
   }
 }

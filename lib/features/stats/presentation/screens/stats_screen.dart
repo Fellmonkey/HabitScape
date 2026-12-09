@@ -60,8 +60,7 @@ class StatsScreen extends ConsumerWidget {
                     hintKey: 'stats-intro',
                     minDays: AppConstants.statsInviteDays,
                     title: 'Статистика',
-                    description:
-                        'Карточки появляются по мере накопления данных. Здесь тренды и выводы о привычках.',
+                    description: 'Карточки появляются по мере накопления данных. Здесь тренды и выводы о привычках.',
                     child: tourTarget(
                       'stats-intro',
                       Column(

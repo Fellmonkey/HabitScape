@@ -5,6 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:habitscape/core/notifications/reminder_scheduler.dart'
     show ReminderScheduler;
+import 'package:habitscape/core/settings/today.dart' show Clock, clockProvider;
+import 'package:habitscape/domain/enums.dart' show LogStatus;
+import 'package:habitscape/domain/models/entities.dart' show Habit;
+import 'package:habitscape/features/habits/providers/habit_actions.dart';
+import 'package:habitscape/features/habits/providers/habit_streams.dart'
+    show activeHabitsProvider;
 import 'package:habitscape/features/reminders/domain/reminder_spec.dart';
 import 'package:habitscape/features/reminders/providers/reminder_scheduler_provider.dart';
 import 'package:habitscape/features/reminders/providers/reminder_sync_provider.dart';
@@ -14,8 +20,14 @@ class FakeScheduler implements ReminderScheduler {
   bool failNextSchedule = false;
   Completer<void>? scheduleGate;
   final scheduled = <int, String>{};
+  final oneShots = <ReminderSpec>[];
   final cancelled = <int>[];
   int cancelAllCalls = 0;
+  List<int> pending = const [];
+  int pendingCalls = 0;
+  ReminderResponse? launchResponse;
+  int takeLaunchCalls = 0;
+  void Function(ReminderResponse response)? handler;
 
   @override
   Future<void> initialize() async {}
@@ -27,16 +39,6 @@ class FakeScheduler implements ReminderScheduler {
   Future<bool> permissionGranted() async => granted;
 
   @override
-  Future<void> scheduleDaily(ReminderSpec spec) async {
-    await scheduleGate?.future;
-    if (failNextSchedule) {
-      failNextSchedule = false;
-      throw StateError('schedule failed');
-    }
-    scheduled[spec.id] = spec.signature;
-  }
-
-  @override
   Future<void> scheduleOneShot(ReminderSpec spec) async {
     await scheduleGate?.future;
     if (failNextSchedule) {
@@ -44,6 +46,7 @@ class FakeScheduler implements ReminderScheduler {
       throw StateError('schedule failed');
     }
     scheduled[spec.id] = spec.signature;
+    oneShots.add(spec);
   }
 
   @override
@@ -59,7 +62,41 @@ class FakeScheduler implements ReminderScheduler {
   }
 
   @override
-  void setNotificationTapHandler(void Function(String? payload) handler) {}
+  Future<List<int>> pendingNotificationIds() async {
+    pendingCalls++;
+    return pending;
+  }
+
+  @override
+  void setNotificationResponseHandler(
+    void Function(ReminderResponse response) handler,
+  ) {
+    this.handler = handler;
+  }
+
+  @override
+  Future<ReminderResponse?> takeLaunchResponse() async {
+    takeLaunchCalls++;
+    return launchResponse;
+  }
+}
+
+class FakeHabitActions extends HabitActions {
+  final logged = <(List<int>, LogStatus)>[];
+
+  @override
+  Future<void> logToday(List<int> habitIds, {required LogStatus status}) async {
+    logged.add((List<int>.from(habitIds), status));
+  }
+}
+
+class FixedClock implements Clock {
+  const FixedClock(this.value);
+
+  final DateTime value;
+
+  @override
+  DateTime now() => value;
 }
 
 ReminderSpec spec(int id) => ReminderSpec(
@@ -69,7 +106,14 @@ ReminderSpec spec(int id) => ReminderSpec(
   hour: 9,
   minute: 0,
   kind: ReminderKind.habit,
+  date: DateTime.utc(2026, 10, 29),
 );
+
+Future<void> flush() async {
+  for (var i = 0; i < 5; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
 
 void main() {
   late FakeScheduler scheduler;
@@ -138,5 +182,138 @@ void main() {
     gate.complete();
     await Future.wait([first, second]);
     expect(scheduler.scheduled, {2: spec(2).signature});
+  });
+
+  test('first apply seeds OS orphans once and keeps snoozes', () async {
+    final snoozeId = ReminderIds.snooze(5, DateTime.utc(2026, 10, 29));
+    scheduler.pending = [4242, snoozeId];
+
+    await sync.sync([spec(1)], true);
+
+    expect(scheduler.cancelled, contains(4242));
+    expect(scheduler.cancelled, isNot(contains(snoozeId)));
+    expect(scheduler.pendingCalls, 1);
+    expect(scheduler.scheduled, {1: spec(1).signature});
+
+    await sync.sync([spec(2)], true);
+    expect(scheduler.pendingCalls, 1, reason: 'seeding happens once');
+  });
+
+  group('handleResponse', () {
+    late FakeHabitActions actions;
+    late ProviderContainer responseContainer;
+    late ReminderSync responseSync;
+
+    setUp(() async {
+      actions = FakeHabitActions();
+      responseContainer = ProviderContainer(
+        overrides: [
+          reminderSchedulerProvider.overrideWithValue(scheduler),
+          habitActionsProvider.overrideWith(() => actions),
+          clockProvider.overrideWithValue(
+            FixedClock(DateTime(2026, 10, 29, 10)),
+          ),
+          activeHabitsProvider.overrideWith(
+            (ref) => Stream.value([
+              Habit(
+                id: 1,
+                name: 'Бег',
+                icon: 'check',
+                frequencyType: 'daily',
+                frequencyValue: '{}',
+                timeOfDay: 'morning',
+                isFocus: false,
+                isArchived: false,
+                createdAt:
+                    DateTime.utc(2026, 1, 1).millisecondsSinceEpoch ~/ 1000,
+              ),
+            ]),
+          ),
+        ],
+      );
+      addTearDown(responseContainer.dispose);
+      responseSync = responseContainer.read(reminderSyncProvider.notifier);
+      // Warm the habits stream so the snooze title lookup sees the habit.
+      // A bare read of `.future` lets the provider dispose itself mid-load
+      // (auto-dispose), so keep it alive with a listener first.
+      final habitsSub = responseContainer.listen(
+        activeHabitsProvider,
+        (_, _) {},
+      );
+      addTearDown(habitsSub.close);
+      await responseContainer.read(activeHabitsProvider.future);
+    });
+
+    test('done logs the habit today without scheduling anything', () async {
+      await responseSync.handleResponse(
+        const ReminderResponse(
+          payload: '/habit/1',
+          action: ReminderAction.done,
+          notificationId: 100008,
+        ),
+      );
+      // Record equality compares the inner list by identity, so assert the
+      // components instead of the whole tuple.
+      expect(actions.logged, hasLength(1));
+      expect(actions.logged.single.$1, [1]);
+      expect(actions.logged.single.$2, LogStatus.done);
+      expect(scheduler.oneShots, isEmpty);
+    });
+
+    test('snooze schedules a +15min one-shot for the habit', () async {
+      await responseSync.handleResponse(
+        const ReminderResponse(
+          payload: '/habit/1',
+          action: ReminderAction.snooze,
+        ),
+      );
+      expect(actions.logged, isEmpty);
+      expect(scheduler.oneShots, hasLength(1));
+      final snooze = scheduler.oneShots.single;
+      expect(snooze.kind, ReminderKind.habit);
+      expect(snooze.title, 'Бег');
+      expect((snooze.hour, snooze.minute), (10, 15));
+      expect(snooze.payload, '/habit/1');
+    });
+
+    test('a plain tap does not log or snooze', () async {
+      await responseSync.handleResponse(const ReminderResponse(payload: '/'));
+      expect(actions.logged, isEmpty);
+      expect(scheduler.oneShots, isEmpty);
+    });
+
+    test('initialize registers the handler and replays launch once', () async {
+      scheduler.launchResponse = const ReminderResponse(
+        payload: '/habit/1',
+        action: ReminderAction.snooze,
+      );
+
+      responseSync.initialize();
+      await flush();
+
+      expect(scheduler.handler, isNotNull);
+      expect(scheduler.takeLaunchCalls, 1);
+      expect(scheduler.oneShots, hasLength(1));
+
+      // The registered handler routes later responses the same way.
+      scheduler.handler!(
+        const ReminderResponse(
+          payload: '/habit/1',
+          action: ReminderAction.done,
+        ),
+      );
+      await flush();
+      // Record equality compares the inner list by identity, so assert the
+      // components instead of the whole tuple.
+      expect(actions.logged, hasLength(1));
+      expect(actions.logged.single.$1, [1]);
+      expect(actions.logged.single.$2, LogStatus.done);
+
+      // A second initialize does not replay the launch response again.
+      responseSync.initialize();
+      await flush();
+      expect(scheduler.takeLaunchCalls, 1);
+      expect(scheduler.oneShots, hasLength(1));
+    });
   });
 }

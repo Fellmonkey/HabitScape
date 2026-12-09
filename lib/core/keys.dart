@@ -170,4 +170,63 @@ abstract final class K {
 
   // ── Capsule stats ──────────────────────────────────────────
   static const capsuleStatsStrip = Key('capsule_stats_strip');
+
+  // ── Quantified habits (target + per-day value) ─────────────
+  static const habitQuantifiedToggle = Key('habit_quantified_toggle');
+  static const habitTargetField = Key('habit_target_field');
+  static const habitTargetUnitField = Key('habit_target_unit_field');
+  static const habitStepField = Key('habit_step_field');
+
+  /// Per-habit quantified increment button: `habit_increment_$id`
+  static Key habitIncrement(int id) => Key('habit_increment_$id');
+
+  /// Per-habit quantified decrement button: `habit_decrement_$id`
+  static Key habitDecrement(int id) => Key('habit_decrement_$id');
+
+  /// Per-habit note entry on the detail screen.
+  static const habitDetailNote = Key('habit_detail_note');
+  static const habitNoteField = Key('habit_note_field');
+  static const habitNoteSave = Key('habit_note_save');
+
+  // ── Exact reminder time ────────────────────────────────────
+  static const habitReminderTime = Key('habit_reminder_time');
+  static const habitReminderTimeClear = Key('habit_reminder_time_clear');
+
+  /// Per-kind global reminder time tile: `settings_reminder_time_$kind`
+  static Key settingsReminderTime(String kind) =>
+      Key('settings_reminder_time_$kind');
+
+  static const settingsQuietStart = Key('settings_quiet_start');
+  static const settingsQuietEnd = Key('settings_quiet_end');
+
+  // ── Search ─────────────────────────────────────────────────
+  static const openSearch = Key('open_search');
+  static const searchScreen = Key('search_screen');
+  static const searchField = Key('search_field');
+
+  /// Per-result rows: `search_habit_$id`, `search_note_$date`,
+  /// `search_letter_$id`.
+  static Key searchHabit(int id) => Key('search_habit_$id');
+  static Key searchNote(int date) => Key('search_note_$date');
+  static Key searchLetter(int id) => Key('search_letter_$id');
+
+  // ── Habit reorder ──────────────────────────────────────────
+  static const openReorderHabits = Key('open_reorder_habits');
+  static const reorderHabitsScreen = Key('reorder_habits_screen');
+
+  /// Per-habit reorder row: `reorder_habit_$id`
+  static Key reorderHabit(int id) => Key('reorder_habit_$id');
+
+  // ── Backup hardening / data settings ───────────────────────
+  static const settingsCsvExport = Key('settings_csv_export');
+  static const settingsRestoreSnapshot = Key('settings_restore_snapshot');
+  static const settingsEraseAll = Key('settings_erase_all');
+  static const settingsDiagnosticsExport = Key('settings_diagnostics_export');
+  static const backupPassphraseField = Key('backup_passphrase_field');
+  static const backupPassphraseConfirmField = Key(
+    'backup_passphrase_confirm_field',
+  );
+  static const backupPassphraseConfirm = Key('backup_passphrase_confirm');
+  static const eraseConfirmButton = Key('erase_confirm_button');
+  static const restoreConfirmButton = Key('restore_confirm_button');
 }

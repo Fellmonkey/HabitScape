@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart' hide TimeOfDay;
 
-/// − / + stepper with a centered label; clamps to [min]–[max].
+/// − / + stepper with a centered label; clamps to [min]–[max]. The buttons
+/// move [value] by [step] (default 1); the label always shows [value].
 class NumberStepper extends StatelessWidget {
   const NumberStepper({
     required this.label,
@@ -8,6 +9,7 @@ class NumberStepper extends StatelessWidget {
     required this.min,
     required this.max,
     required this.onChanged,
+    this.step = 1,
     super.key,
   });
 
@@ -15,6 +17,7 @@ class NumberStepper extends StatelessWidget {
   final int value;
   final int min;
   final int max;
+  final int step;
   final ValueChanged<int> onChanged;
 
   @override
@@ -25,8 +28,14 @@ class NumberStepper extends StatelessWidget {
       child: Row(
         children: [
           IconButton(
+            tooltip: 'Уменьшить: $label',
             icon: const Icon(Icons.remove_circle_outline),
-            onPressed: value > min ? () => onChanged(value - 1) : null,
+            onPressed: value > min
+                ? () {
+                    final next = value - step;
+                    onChanged(next < min ? min : next);
+                  }
+                : null,
           ),
           Expanded(
             child: Text(
@@ -36,8 +45,14 @@ class NumberStepper extends StatelessWidget {
             ),
           ),
           IconButton(
+            tooltip: 'Увеличить: $label',
             icon: const Icon(Icons.add_circle_outline),
-            onPressed: value < max ? () => onChanged(value + 1) : null,
+            onPressed: value < max
+                ? () {
+                    final next = value + step;
+                    onChanged(next > max ? max : next);
+                  }
+                : null,
           ),
         ],
       ),

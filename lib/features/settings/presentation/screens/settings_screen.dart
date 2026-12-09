@@ -1,10 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../../core/config/app_constants.dart';
 import '../../../../core/keys.dart';
+import '../../../../core/settings/diagnostics_log.dart';
 import '../../../../core/settings/haptics.dart';
 import '../../../../domain/use_cases/backup_flow.dart';
 import '../../../../features/capsule/providers/letter_providers.dart';
@@ -16,10 +21,13 @@ import '../../../../shared/widgets/app_section_header.dart';
 import '../../../../shared/widgets/error_feedback.dart';
 import '../../providers/settings_providers.dart';
 import '../widgets/about_card.dart';
+import '../widgets/backup_passphrase_dialog.dart';
+import '../widgets/erase_confirm_dialog.dart';
 import '../widgets/haptics_tile.dart';
 import '../widgets/import_confirm_dialog.dart';
 import '../widgets/last_backup_card.dart';
 import '../widgets/notifications_tile.dart';
+import '../widgets/restore_confirm_dialog.dart';
 import '../widgets/settings_tiles.dart';
 import '../widgets/text_scale_tile.dart';
 import '../widgets/theme_tile.dart';
@@ -42,6 +50,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     // actually opened a letter (the feature surfaced on the Greenhouse first).
     final openedAnyCapsule =
         ref.watch(capsuleFeedProvider).value?.opened.isNotEmpty ?? false;
+    final snapshotAt = ref.watch(preImportSnapshotProvider).value;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Настройки')),
@@ -79,11 +88,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             subtitle: 'Восстановить из файла (заменит текущие данные)',
             onTap: () => _importBackup(context, ref),
           ),
+          const SizedBox(height: 8),
+          SettingsTile(
+            key: K.settingsCsvExport,
+            icon: Icons.description_outlined,
+            title: 'Экспорт истории (CSV)',
+            subtitle: 'Скачать журнал привычек в CSV',
+            onTap: () => _exportCsv(context, ref),
+          ),
 
           const SizedBox(height: 16),
 
           // ── Archive section ─────────────────────────────────────
           LastBackupCard(),
+
+          // The snapshot restore only exists once an import has actually
+          // taken a snapshot of the replaced data.
+          if (snapshotAt != null) ...[
+            const SizedBox(height: 8),
+            SettingsTile(
+              key: K.settingsRestoreSnapshot,
+              icon: Icons.history_outlined,
+              title: 'Восстановить снимок',
+              subtitle: 'Вернуть данные перед последним импортом',
+              onTap: () => _restoreSnapshot(context, ref),
+            ),
+          ],
 
           AppSectionHeader(title: 'Архив'),
           const SizedBox(height: 8),
@@ -177,8 +207,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           ],
           const SizedBox(height: 16),
 
+          // ── Data section ────────────────────────────────────────
+          AppSectionHeader(title: 'Данные'),
+          const SizedBox(height: 8),
+          SettingsTile(
+            key: K.settingsEraseAll,
+            icon: Icons.delete_forever_outlined,
+            iconColor: Theme.of(context).colorScheme.error,
+            title: 'Стереть все данные',
+            subtitle: 'Удалить все данные и снимок восстановления',
+            onTap: () => _eraseAllData(context, ref),
+          ),
+
+          const SizedBox(height: 16),
+
           // ── About section ───────────────────────────────────────
           AppSectionHeader(title: 'О приложении'),
+          const SizedBox(height: 8),
+          SettingsTile(
+            key: K.settingsDiagnosticsExport,
+            icon: Icons.bug_report_outlined,
+            title: 'Журнал ошибок',
+            subtitle: 'Экспорт диагностики для отчёта об ошибке (без данных привычек)',
+            onTap: () => _exportDiagnostics(context, ref),
+          ),
           const SizedBox(height: 8),
           AboutCard(
             onOpenSource: () => _openSource(context),
@@ -194,7 +246,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   // ── Export backup ─────────────────────────────────────────────
 
   Future<void> _exportBackup(BuildContext context, WidgetRef ref) async {
-    final outcome = await ref.read(backupActionsProvider.notifier).export();
+    // Null = dialog dismissed (abort); '' = user chose «Без шифрования».
+    final passphrase = await showBackupPassphraseDialog(
+      context,
+      confirmPassphrase: true,
+    );
+    if (passphrase == null || !context.mounted) return;
+
+    final outcome = await ref
+        .read(backupActionsProvider.notifier)
+        .export(passphrase: passphrase);
+    if (!context.mounted) return;
+
+    switch (outcome) {
+      case BackupExported():
+        Haptics.medium(ref.read(hapticsEnabledProvider));
+      case BackupExportFailed(:final error):
+        _showSnackBar(context, 'Ошибка экспорта: $error');
+    }
+  }
+
+  Future<void> _exportCsv(BuildContext context, WidgetRef ref) async {
+    final outcome = await ref.read(backupActionsProvider.notifier).exportCsv();
     if (!context.mounted) return;
 
     switch (outcome) {
@@ -211,9 +284,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final confirmed = await showImportConfirmDialog(context);
     if (confirmed != true || !context.mounted) return;
 
-    final outcome = await ref
-        .read(backupActionsProvider.notifier)
-        .importBackup();
+    final actions = ref.read(backupActionsProvider.notifier);
+    final pick = await actions.pickBackup();
+    if (!context.mounted) return;
+
+    final bytes = switch (pick) {
+      BackupPickCancelled() => null,
+      BackupPickUnreadable() => null,
+      BackupPickReady(:final bytes) => bytes,
+    };
+    if (pick is BackupPickUnreadable) {
+      _showSnackBar(context, 'Не удалось прочитать файл');
+      return;
+    }
+    if (bytes == null) return;
+
+    // Encrypted backups need their passphrase before the import starts.
+    String? passphrase;
+    if (isEncryptedBackup(bytes)) {
+      passphrase = await showBackupPassphraseDialog(
+        context,
+        confirmPassphrase: false,
+      );
+      if (passphrase == null || !context.mounted) return;
+    }
+
+    final outcome = await actions.importPicked(bytes, passphrase: passphrase);
     if (!context.mounted) return;
 
     switch (outcome) {
@@ -224,9 +320,50 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         break;
       case BackupImportUnreadable():
         _showSnackBar(context, 'Не удалось прочитать файл');
+      case BackupImportWrongPassphrase():
+        _showSnackBar(context, 'Неверный пароль — импорт отменён');
       case BackupImportFailed(:final error):
         _showSnackBar(context, 'Ошибка импорта: $error');
     }
+  }
+
+  Future<void> _restoreSnapshot(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showRestoreConfirmDialog(context);
+    if (confirmed != true || !context.mounted) return;
+
+    final outcome = await ref
+        .read(backupActionsProvider.notifier)
+        .restoreSnapshot();
+    if (!context.mounted) return;
+
+    switch (outcome) {
+      case BackupImported(:final habitCount):
+        Haptics.medium(ref.read(hapticsEnabledProvider));
+        _showSnackBar(context, 'Восстановлено привычек: $habitCount');
+      case BackupImportWrongPassphrase():
+        _showSnackBar(context, 'Неверный пароль — импорт отменён');
+      case BackupImportFailed(:final error):
+        _showSnackBar(context, 'Ошибка восстановления: $error');
+      case BackupImportCancelled():
+      case BackupImportUnreadable():
+        break;
+    }
+  }
+
+  Future<void> _eraseAllData(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showEraseConfirmDialog(context);
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      await ref.read(backupActionsProvider.notifier).eraseAllData();
+    } catch (error) {
+      if (context.mounted) {
+        _showSnackBar(context, 'Ошибка удаления: $error');
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    _showSnackBar(context, 'Все данные удалены');
   }
 
   Future<void> _resetOnboarding(WidgetRef ref) async {
@@ -246,7 +383,56 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       }
     } catch (error) {
       if (context.mounted) {
-        showErrorSnackBar(context, error, prefix: 'Не удалось открыть ссылку');
+        showErrorSnackBar(
+          context,
+          error,
+          prefix: 'Не удалось открыть ссылку',
+          diagnostics: ref.read(diagnosticsLogProvider),
+          source: 'settings_open_link',
+        );
+      }
+    }
+  }
+
+  Future<void> _exportDiagnostics(BuildContext context, WidgetRef ref) async {
+    final log = ref.read(diagnosticsLogProvider);
+    if (log == null) {
+      _showSnackBar(context, 'Диагностика недоступна');
+      return;
+    }
+    final entries = log.entries();
+    final body = StringBuffer()
+      ..writeln('HabitScape diagnostics')
+      ..writeln('version: ${AppConstants.appVersion}')
+      ..writeln('platform: ${kIsWeb ? 'web' : defaultTargetPlatform.name}')
+      ..writeln('entries: ${entries.length}')
+      ..writeln();
+    for (final entry in entries) {
+      body
+        ..writeln('[${entry.ts.toIso8601String()}] ${entry.source}')
+        ..writeln(entry.message);
+      if (entry.stack.isNotEmpty) body.writeln(entry.stack);
+      body.writeln();
+    }
+    final text = body.toString();
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              utf8.encode(text),
+              name: 'habitscape-diagnostics.txt',
+              mimeType: 'text/plain',
+            ),
+          ],
+        ),
+      );
+    } catch (_) {
+      // No share sheet (some web/desktop contexts): clipboard still lets
+      // the user paste the log into a bug report.
+      await Clipboard.setData(ClipboardData(text: text));
+      if (context.mounted) {
+        _showSnackBar(context, 'Диагностика скопирована в буфер обмена');
       }
     }
   }

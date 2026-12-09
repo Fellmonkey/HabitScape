@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:habitscape/core/config/app_constants.dart';
 import 'package:habitscape/core/database/app_database.dart';
 import 'package:habitscape/core/keys.dart';
 import 'package:integration_test/integration_test.dart';
@@ -45,7 +46,7 @@ void main() {
       // Archive + about.
       expect(find.text('Архивные привычки'), findsOneWidget);
       expect(find.text('HabitScape'), findsOneWidget);
-      expect(find.text('Версия 1.0.0'), findsOneWidget);
+      expect(find.text('Версия ${AppConstants.appVersion}'), findsOneWidget);
       expect(find.text('Fellmonkey'), findsOneWidget);
       expect(find.byKey(K.settingsAboutAuthor), findsOneWidget);
     });

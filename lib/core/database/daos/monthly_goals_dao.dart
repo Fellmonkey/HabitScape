@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+
 import '../../../domain/models/entities.dart';
 
 import '../app_database.dart';
@@ -29,9 +30,8 @@ class MonthlyGoalsDao extends DatabaseAccessor<AppDatabase>
 
   /// Adds a goal to a month and returns its id.
   Future<int> addGoal(int monthTs, String title) {
-    return into(
-      monthlyGoals,
-    ).insert(MonthlyGoalsCompanion.insert(month: monthTs, title: title));
+    return into(monthlyGoals)
+        .insert(MonthlyGoalsCompanion.insert(month: monthTs, title: title));
   }
 
   /// Sets the done state of a goal (single UPDATE, no read first).

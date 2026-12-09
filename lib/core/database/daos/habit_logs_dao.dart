@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+
 import '../../../domain/models/entities.dart';
 
 import '../app_database.dart';
@@ -46,6 +47,30 @@ class HabitLogsDao extends DatabaseAccessor<AppDatabase>
           )
           ..orderBy([(l) => OrderingTerm.asc(l.date)]))
         .get();
+  }
+
+  /// Watches logs in [startTimestamp, endTimestamp) — the quantified-value
+  /// and reminder-quota paths read a live week window instead of one-shots.
+  Stream<List<HabitLog>> watchLogsInRange(
+    int startTimestamp,
+    int endTimestamp,
+  ) {
+    return (select(habitLogs)
+          ..where(
+            (l) =>
+                l.date.isBiggerOrEqualValue(startTimestamp) &
+                l.date.isSmallerThanValue(endTimestamp),
+          )
+          ..orderBy([(l) => OrderingTerm.asc(l.date)]))
+        .watch();
+  }
+
+  /// The single log for (habitId, date), or null. Read-modify-write paths
+  /// (quantified increments, notes) start here.
+  Future<HabitLog?> getLogForDate(int habitId, int date) {
+    return (select(habitLogs)
+          ..where((l) => l.habitId.equals(habitId) & l.date.equals(date)))
+        .getSingleOrNull();
   }
 
   /// Gets all logs for backup export.
@@ -105,11 +130,15 @@ class HabitLogsDao extends DatabaseAccessor<AppDatabase>
 
   /// Writes one [status] for every habit in [habitIds] on [date], in one
   /// batch. The hour is kept only for completions; a skip has no time.
+  /// [value]/[note] stay absent (not null) when not passed, so a plain
+  /// status write never wipes an accumulated quantified value or a note.
   Future<void> logAll(
     List<int> habitIds,
     int date,
     LogStatus status, {
     int? hour,
+    int? value,
+    String? note,
   }) {
     return upsertLogs([
       for (final habitId in habitIds)
@@ -118,17 +147,23 @@ class HabitLogsDao extends DatabaseAccessor<AppDatabase>
           date: Value(date),
           status: Value(status),
           loggedHour: Value(hour),
+          loggedValue: value == null ? const Value.absent() : Value(value),
+          note: note == null ? const Value.absent() : Value(note),
         ),
     ]);
   }
 
-  /// The single upsert rule: a repeated (habitId, date) rewrites the status
-  /// and the logged hour, never the id or the date.
+  /// The single upsert rule: a repeated (habitId, date) rewrites the status,
+  /// the logged hour and — when the entry carries them — the accumulated
+  /// value and note; never the id or the date. Absent companion fields
+  /// preserve the stored values.
   DoUpdate<$HabitLogsTable, HabitLog> _onConflict(HabitLogsCompanion entry) {
     return DoUpdate(
       (_) => HabitLogsCompanion(
         status: entry.status,
         loggedHour: entry.loggedHour,
+        loggedValue: entry.loggedValue,
+        note: entry.note,
       ),
       target: [habitLogs.habitId, habitLogs.date],
     );

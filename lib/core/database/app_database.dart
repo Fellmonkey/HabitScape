@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../domain/models/entities.dart';
 import 'connection/connection.dart';
+import 'daos/backup_snapshots_dao.dart';
 import 'daos/day_notes_dao.dart';
 import 'daos/habit_logs_dao.dart';
 import 'daos/habits_dao.dart';
@@ -34,6 +35,7 @@ class _MigrationStep {
     MonthlyGoals,
     Letters,
     WeeklyIntentions,
+    BackupSnapshots,
   ],
   daos: [
     HabitsDao,
@@ -42,6 +44,7 @@ class _MigrationStep {
     MonthlyGoalsDao,
     LettersDao,
     WeeklyIntentionsDao,
+    BackupSnapshotsDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -51,7 +54,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.test(super.executor);
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   /// The upgrade chain as an ordered list of named steps, one per version.
   /// `onUpgrade` just runs every step whose target is ahead of the current
@@ -72,6 +75,7 @@ class AppDatabase extends _$AppDatabase {
     _MigrationStep(10, 'add letters reply', _addLettersReply),
     _MigrationStep(11, 'create weekly intentions', _createWeeklyIntentions),
     _MigrationStep(12, 'index habit logs by date', _indexHabitLogsByDate),
+    _MigrationStep(13, 'numeric habits, ordering, snapshots', _toV13),
   ];
 
   @override
@@ -96,9 +100,8 @@ class AppDatabase extends _$AppDatabase {
         }),
       );
       if (kDebugMode) {
-        final wrongForeignKeys = await customSelect(
-          'PRAGMA foreign_key_check',
-        ).get();
+        final wrongForeignKeys = await customSelect('PRAGMA foreign_key_check')
+            .get();
         assert(wrongForeignKeys.isEmpty, '$wrongForeignKeys');
       }
       await customStatement('PRAGMA foreign_keys = ON');
@@ -191,5 +194,62 @@ class AppDatabase extends _$AppDatabase {
         .get();
     if (exists.isEmpty) return;
     await m.createIndex(idxHabitLogsDate);
+  }
+
+  /// v12 → v13 (one combined step so the schema tasks share a single
+  /// version bump):
+  /// - habits: drop the dead `category` column (every production row held
+  ///   the default 'general' — the field was never editable in the UI),
+  ///   add quantified-habit target/unit/step, manual `sortOrder` and the
+  ///   exact reminder time (`reminderMinutes`, minutes since midnight);
+  /// - habit_logs: accumulated `loggedValue` + free-form `note`;
+  /// - new `backup_snapshots` table for the pre-import snapshot slot.
+  ///
+  /// Column presence is checked via PRAGMA so legacy/minimal databases in
+  /// the migration tests (which may not have these tables at all) upgrade
+  /// cleanly; a missing table is created by `createAll` on fresh installs.
+  Future<void> _toV13(Migrator m, int from) async {
+    await m.createTable(backupSnapshots);
+
+    Future<Set<String>> columnsOf(String table) async {
+      final rows = await m.database
+          .customSelect('PRAGMA table_info($table)')
+          .get();
+      return {for (final r in rows) r.read<String>('name')};
+    }
+
+    final habitColumns = await columnsOf('habits');
+    if (habitColumns.isNotEmpty) {
+      if (habitColumns.contains('category')) {
+        await m.database.customStatement(
+          'ALTER TABLE habits DROP COLUMN category',
+        );
+      }
+      if (!habitColumns.contains('target_value')) {
+        await m.addColumn(habits, habits.targetValue);
+      }
+      if (!habitColumns.contains('target_unit')) {
+        await m.addColumn(habits, habits.targetUnit);
+      }
+      if (!habitColumns.contains('step_value')) {
+        await m.addColumn(habits, habits.stepValue);
+      }
+      if (!habitColumns.contains('sort_order')) {
+        await m.addColumn(habits, habits.sortOrder);
+      }
+      if (!habitColumns.contains('reminder_minutes')) {
+        await m.addColumn(habits, habits.reminderMinutes);
+      }
+    }
+
+    final logColumns = await columnsOf('habit_logs');
+    if (logColumns.isNotEmpty) {
+      if (!logColumns.contains('logged_value')) {
+        await m.addColumn(habitLogs, habitLogs.loggedValue);
+      }
+      if (!logColumns.contains('note')) {
+        await m.addColumn(habitLogs, habitLogs.note);
+      }
+    }
   }
 }

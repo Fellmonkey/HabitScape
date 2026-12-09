@@ -5,12 +5,14 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide TimeOfDay;
 
 import '../../../../core/keys.dart';
+import '../../../../core/settings/diagnostics_log.dart';
 import '../../../../core/settings/haptics.dart';
 import '../../../../core/settings/today.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/enum_visuals.dart';
 import '../../../../core/theme/motion_tokens.dart';
+import '../../../../domain/completion.dart';
 import '../../../../domain/enums.dart';
 import '../../../../domain/models/entities.dart';
 import '../../../../shared/widgets/error_feedback.dart';
@@ -54,10 +56,11 @@ class _HabitCardState extends ConsumerState<HabitCard>
   /// The habit's log status for today, read live from the logs stream (not
   /// from the pinned [HabitCard.log] prop): the animated list may keep this
   /// row alive with stale data. Computed on demand so `build` stays declarative.
-  LogStatus? _statusNow() {
-    return ref.read(todayLogForHabitProvider(widget.habit.id))?.status ??
-        widget.log?.status;
+  HabitLog? _logNow() {
+    return ref.read(todayLogForHabitProvider(widget.habit.id)) ?? widget.log;
   }
+
+  LogStatus? _statusNow() => _logNow()?.status;
 
   /// Optimistic status and undo window live in `HabitCardController`; this
   /// state class keeps only animation controllers and paint concerns.
@@ -142,9 +145,95 @@ class _HabitCardState extends ConsumerState<HabitCard>
         ref
             .read(habitCardControllerProvider(widget.habit.id).notifier)
             .failApply();
-        showErrorSnackBar(context, error);
+        showErrorSnackBar(
+          context,
+          error,
+          diagnostics: ref.read(diagnosticsLogProvider),
+          source: 'habit_card',
+        );
       }
     }
+  }
+
+  /// Today's quantified value right now: the optimistic value wins over the
+  /// stream so rapid taps accumulate even before the write lands.
+  int _valueNow() {
+    final optimistic = ref
+        .read(habitCardControllerProvider(widget.habit.id))
+        .optimisticValue;
+    return optimistic ?? _logNow()?.loggedValue ?? 0;
+  }
+
+  /// Shared quantified path (check tap, +/− buttons, swipe-right): snapshot
+  /// the pre-change log, apply optimistically, then write through [write].
+  /// Reaching the target opens the undo window; a partial change does not.
+  Future<void> _changeQuantifiedValue({
+    required int newValue,
+    required Future<void> Function() write,
+  }) async {
+    final habit = widget.habit;
+    final live = _logNow();
+    final reached = newValue >= habit.targetValue!;
+
+    if (reached) {
+      Haptics.medium(ref.read(hapticsEnabledProvider));
+      if (!AppMotion.mayDisable(context)) {
+        _bounceController.forward(from: 0);
+      }
+    } else {
+      Haptics.tap(ref.read(hapticsEnabledProvider));
+    }
+
+    ref
+        .read(habitCardControllerProvider(habit.id).notifier)
+        .beginIncrement(
+          newValue,
+          reachedTarget: reached,
+          previousStatus: live?.status,
+          previousValue: live?.loggedValue,
+          previousNote: live?.note,
+        );
+    try {
+      await write();
+      widget.onStatusChanged?.call();
+    } catch (error) {
+      if (mounted) {
+        ref.read(habitCardControllerProvider(habit.id).notifier).failApply();
+        showErrorSnackBar(
+          context,
+          error,
+          diagnostics: ref.read(diagnosticsLogProvider),
+          source: 'habit_card',
+        );
+      }
+    }
+  }
+
+  /// Check-circle tap / «+step» button on a quantified habit: add one step
+  /// instead of marking done outright. No-op once the target is reached.
+  Future<void> _increment() async {
+    final habit = widget.habit;
+    final current = _valueNow();
+    if (current >= habit.targetValue!) return;
+    final step = habit.stepValue < 1 ? 1 : habit.stepValue;
+    await _changeQuantifiedValue(
+      newValue: current + step,
+      write: () =>
+          ref.read(habitActionsProvider.notifier).incrementToday(habit),
+    );
+  }
+
+  /// «−step» button: remove one step; reaching zero deletes the entry.
+  Future<void> _decrement() async {
+    final habit = widget.habit;
+    final current = _valueNow();
+    if (current <= 0) return;
+    final step = habit.stepValue < 1 ? 1 : habit.stepValue;
+    await _changeQuantifiedValue(
+      newValue: current - step < 0 ? 0 : current - step,
+      write: () =>
+          ref.read(habitActionsProvider.notifier).decrementToday(habit),
+    );
   }
 
   /// One-time hint attached to the first skip gesture: «это пропуск, а не
@@ -172,7 +261,14 @@ class _HabitCardState extends ConsumerState<HabitCard>
     } catch (error) {
       // The stream will settle on whatever state survived the failed write;
       // the user still learns that the undo did not go through.
-      if (mounted) showErrorSnackBar(context, error);
+      if (mounted) {
+        showErrorSnackBar(
+          context,
+          error,
+          diagnostics: ref.read(diagnosticsLogProvider),
+          source: 'habit_card',
+        );
+      }
     }
   }
 
@@ -202,7 +298,30 @@ class _HabitCardState extends ConsumerState<HabitCard>
       }
     });
 
-    final isDone = status == LogStatus.done || cardState.optimisticDone;
+    final isQuantified = widget.habit.isQuantified;
+    final liveLog = _logNow();
+    // The log the progress/strike rules read: live log with the optimistic
+    // value+status folded in, so a tap previews instantly.
+    final effectiveLog = cardState.optimisticValue == null
+        ? liveLog
+        : (liveLog ??
+                  HabitLog(
+                    id: 0,
+                    habitId: widget.habit.id,
+                    date: 0,
+                    status: LogStatus.pending,
+                  ))
+              .copyWith(
+                loggedValue: cardState.optimisticValue,
+                status: cardState.optimisticDone
+                    ? LogStatus.done
+                    : LogStatus.pending,
+              );
+    final effectiveValue =
+        cardState.optimisticValue ?? liveLog?.loggedValue ?? 0;
+    final isDone = isQuantified
+        ? logCountsAsDone(widget.habit, effectiveLog)
+        : status == LogStatus.done || cardState.optimisticDone;
     final showUndo = cardState.undoOpen;
 
     final card = ScaleTransition(
@@ -223,7 +342,11 @@ class _HabitCardState extends ConsumerState<HabitCard>
                     key: K.habitCheck(widget.habit.id),
                     isDone: isDone,
                     isSkip: status == LogStatus.skip,
-                    onTap: () => _applyStatus(LogStatus.done),
+                    onTap: isQuantified
+                        ? () => _increment()
+                        : () => _applyStatus(LogStatus.done),
+                    semanticLabel: habitCardTitle(widget.habit, today),
+                    onSkip: () => _applyStatus(LogStatus.skip),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -279,6 +402,46 @@ class _HabitCardState extends ConsumerState<HabitCard>
                             ),
                           ),
                         ),
+                      // Quantified progress: bar + «3 / 8 стаканов» + steppers.
+                      if (isQuantified) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: LinearProgressIndicator(
+                            value: logProgress(widget.habit, effectiveLog),
+                            minHeight: 6,
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            habitQuantifiedProgressText(
+                              widget.habit,
+                              effectiveValue,
+                            ),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 11,
+                              color: theme.colorScheme.onSurface.withValues(
+                                alpha: 0.7,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            if (effectiveValue > 0)
+                              TextButton(
+                                key: K.habitDecrement(widget.habit.id),
+                                onPressed: _decrement,
+                                child: Text('-${widget.habit.stepValue}'),
+                              ),
+                            TextButton(
+                              key: K.habitIncrement(widget.habit.id),
+                              onPressed: _increment,
+                              child: Text('+${widget.habit.stepValue}'),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -305,6 +468,7 @@ class _HabitCardState extends ConsumerState<HabitCard>
               onUndo: _undo,
               visible: showUndo && !AppMotion.mayDisable(context),
               glow: _glow,
+              habitTitle: habitCardTitle(widget.habit, today),
             ),
           ),
       ],
@@ -329,6 +493,22 @@ class _HabitCardState extends ConsumerState<HabitCard>
       resizeDuration: const Duration(milliseconds: 220),
       dismissThresholds: const {DismissDirection.horizontal: 0.35},
       confirmDismiss: (direction) async {
+        // Swipe-right on a quantified habit completes the whole target in
+        // one write; swipe-left (skip) is unchanged.
+        if (direction == DismissDirection.startToEnd &&
+            widget.habit.isQuantified) {
+          final habit = widget.habit;
+          final targetValue = habit.targetValue!;
+          if (_valueNow() < targetValue) {
+            await _changeQuantifiedValue(
+              newValue: targetValue,
+              write: () => ref
+                  .read(habitActionsProvider.notifier)
+                  .setTodayValue(habit, targetValue),
+            );
+          }
+          return false;
+        }
         final target = direction == DismissDirection.startToEnd
             ? LogStatus.done
             : LogStatus.skip;
@@ -401,39 +581,59 @@ class _UndoPill extends StatelessWidget {
     required this.onUndo,
     required this.visible,
     required this.glow,
+    required this.habitTitle,
   });
 
   final VoidCallback onUndo;
   final bool visible;
   final Animation<double> glow;
 
+  /// Habit title announced by assistive tech («Отменить: <title>»).
+  final String habitTitle;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    Widget pill(BoxDecoration decoration) => Material(
-      color: Colors.transparent,
-      borderRadius: AppRadius.borderM,
-      child: Ink(
-        decoration: decoration,
-        child: InkWell(
-          borderRadius: AppRadius.borderM,
-          onTap: onUndo,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.undo_rounded, size: 18, color: Colors.white),
-                const SizedBox(width: 6),
-                Text(
-                  'Отменить',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                  ),
+    Widget pill(BoxDecoration decoration) => Semantics(
+      button: true,
+      label: 'Отменить: $habitTitle',
+      onTap: onUndo,
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: AppRadius.borderM,
+        child: Ink(
+          decoration: decoration,
+          child: InkWell(
+            borderRadius: AppRadius.borderM,
+            onTap: onUndo,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
                 ),
-              ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.undo_rounded,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Отменить',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -468,31 +668,43 @@ class _UndoPill extends StatelessWidget {
     if (!visible) {
       // Reduced motion: plain flat pill — no gradient, no entrance transform,
       // no pulse (animations are off, so nothing should look "animated").
-      return Material(
-        color: theme.colorScheme.surface,
-        borderRadius: AppRadius.borderM,
-        child: InkWell(
+      return Semantics(
+        button: true,
+        label: 'Отменить: $habitTitle',
+        onTap: onUndo,
+        excludeSemantics: true,
+        child: Material(
+          color: theme.colorScheme.surface,
           borderRadius: AppRadius.borderM,
-          onTap: onUndo,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.undo_rounded,
-                  size: 18,
-                  color: context.palette.emerald,
+          child: InkWell(
+            borderRadius: AppRadius.borderM,
+            onTap: onUndo,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  'Отменить',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: context.palette.emerald,
-                    fontWeight: FontWeight.w800,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.undo_rounded,
+                      size: 18,
+                      color: context.palette.emerald,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Отменить',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: context.palette.emerald,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),

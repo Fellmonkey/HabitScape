@@ -8,12 +8,22 @@ class HabitTemplate {
     required this.icon,
     required this.frequency,
     this.timeOfDay = TimeOfDay.anytime,
+    this.targetValue,
+    this.targetUnit,
+    this.stepValue,
   });
 
   final String name;
   final HabitIcon icon;
   final HabitFrequency frequency;
   final TimeOfDay timeOfDay;
+
+  /// Quantified target per day; null = binary template.
+  final int? targetValue;
+  final String? targetUnit;
+
+  /// Amount one card increment adds; null defaults to 1 in the draft.
+  final int? stepValue;
 }
 
 final habitTemplates = List<HabitTemplate>.unmodifiable(<HabitTemplate>[
@@ -22,18 +32,27 @@ final habitTemplates = List<HabitTemplate>.unmodifiable(<HabitTemplate>[
     icon: HabitIcon.water,
     frequency: DailyFrequency(),
     timeOfDay: TimeOfDay.morning,
+    targetValue: 8,
+    targetUnit: 'стаканов',
+    stepValue: 1,
   ),
   const HabitTemplate(
     name: 'Прогулка 20 минут',
     icon: HabitIcon.walk,
     frequency: DailyFrequency(),
     timeOfDay: TimeOfDay.afternoon,
+    targetValue: 20,
+    targetUnit: 'мин',
+    stepValue: 5,
   ),
   const HabitTemplate(
     name: 'Чтение 20 минут',
     icon: HabitIcon.book,
     frequency: DailyFrequency(),
     timeOfDay: TimeOfDay.evening,
+    targetValue: 20,
+    targetUnit: 'мин',
+    stepValue: 5,
   ),
   HabitTemplate(
     name: 'Тренировка',

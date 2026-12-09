@@ -29,21 +29,20 @@ class PlatformBackupFilePicker implements BackupFilePicker {
   }
 }
 
-/// Shares exported bytes as `rythm_backup.json`.
+/// Shares exported bytes under the caller-chosen file name and MIME type
+/// (JSON backup or CSV journal).
 class PlatformBackupSharer implements BackupSharer {
   const PlatformBackupSharer();
 
   @override
-  Future<void> share(Uint8List bytes) {
+  Future<void> share(
+    Uint8List bytes, {
+    required String fileName,
+    required String mimeType,
+  }) {
     return SharePlus.instance.share(
       ShareParams(
-        files: [
-          XFile.fromData(
-            bytes,
-            mimeType: 'application/json',
-            name: 'rythm_backup.json',
-          ),
-        ],
+        files: [XFile.fromData(bytes, mimeType: mimeType, name: fileName)],
       ),
     );
   }

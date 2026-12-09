@@ -104,31 +104,29 @@ class MonthMoodCount extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: mood.color(context).withValues(alpha: 0.14),
-        borderRadius: AppRadius.borderM,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: mood.color(context),
-              shape: BoxShape.circle,
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: '${mood.localizedName}: $count',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: mood.color(context).withValues(alpha: 0.14),
+          borderRadius: AppRadius.borderM,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(mood.icon, size: 16, color: mood.color(context)),
+            const SizedBox(width: 6),
+            Text(
+              '$count',
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            '$count',
-            style: theme.textTheme.labelLarge?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

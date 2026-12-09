@@ -4,8 +4,10 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:habitscape/core/database/app_database.dart'
     show AppDatabase, HabitLogsCompanion;
+import 'package:habitscape/core/settings/today.dart';
 import 'package:habitscape/core/utils/date_helpers.dart';
 import 'package:habitscape/data/repositories/backup_repository.dart';
+import 'package:habitscape/data/services/backup_crypto.dart';
 import 'package:habitscape/domain/enums.dart';
 
 import '../../fixtures/test_db.dart';
@@ -15,6 +17,24 @@ Uint8List _bytes(String json) => Uint8List.fromList(utf8.encode(json));
 
 Map<String, dynamic> _decode(Uint8List bytes) =>
     jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+
+class _FixedClock implements Clock {
+  _FixedClock(this.value);
+
+  final DateTime value;
+
+  @override
+  DateTime now() => value;
+}
+
+/// A one-habit plaintext payload, exported from a throwaway database.
+Future<Uint8List> _oneHabitBackup(String name) async {
+  final source = createTestDatabase();
+  await source.habitsDao.insertHabit(makeHabitCompanion(name: name));
+  final bytes = await BackupRepository(source).exportBackup();
+  await source.close();
+  return bytes;
+}
 
 void main() {
   late AppDatabase db;
@@ -36,7 +56,7 @@ void main() {
         final bytes = await service.exportBackup();
         final data = _decode(bytes);
 
-        expect(data['version'], 2);
+        expect(data['version'], 3);
         expect(data['exportedAt'], isNotNull);
         expect(data['habits'], isEmpty);
         expect(data['habitLogs'], isEmpty);
@@ -49,7 +69,6 @@ void main() {
       final habitId = await db.habitsDao.insertHabit(
         makeHabitCompanion(
           name: 'Morning Run',
-          category: 'fitness',
           icon: 'fitness',
           frequencyType: 'daily',
           frequencyValue: '{}',
@@ -111,7 +130,6 @@ void main() {
       final habits = await db2.habitsDao.getAllHabits();
       expect(habits, hasLength(1));
       expect(habits.first.name, 'Morning Run');
-      expect(habits.first.category, 'fitness');
       expect(habits.first.icon, 'fitness');
       expect(habits.first.frequencyType, 'daily');
       expect(habits.first.timeOfDay, 'morning');
@@ -290,8 +308,12 @@ void main() {
       expect(await db.habitLogsDao.getAllLogs(), hasLength(1));
     });
 
-    test('import with version=3 throws FormatException', () async {
-      final badJson = jsonEncode({'version': 3, 'habits': [], 'habitLogs': []});
+    test('import with version=99 throws FormatException', () async {
+      final badJson = jsonEncode({
+        'version': 99,
+        'habits': [],
+        'habitLogs': [],
+      });
 
       expect(
         () => service.importBackup(_bytes(badJson)),
@@ -407,6 +429,202 @@ void main() {
       expect(logs.first.loggedHour, isNull);
 
       await db2.close();
+    });
+
+    group('encrypted backups', () {
+      final fastCrypto = BackupCrypto(iterations: 1000);
+
+      test('encrypted round-trip into a fresh DB', () async {
+        await db.habitsDao.insertHabit(makeHabitCompanion(name: 'Бег'));
+        final encryptedService = BackupRepository(db, crypto: fastCrypto);
+
+        final bytes = await encryptedService.exportBackup(
+          passphrase: 'long passphrase',
+        );
+        final envelope = _decode(bytes);
+        expect(envelope['encrypted'], isTrue);
+        expect(envelope['version'], 4);
+        expect(utf8.decode(bytes), isNot(contains('Бег')));
+
+        final db2 = createTestDatabase();
+        addTearDown(db2.close);
+        final count = await BackupRepository(
+          db2,
+          crypto: fastCrypto,
+        ).importBackup(bytes, passphrase: 'long passphrase');
+
+        expect(count, 1);
+        expect((await db2.habitsDao.getAllHabits()).single.name, 'Бег');
+      });
+
+      test('wrong passphrase throws and leaves the DB untouched', () async {
+        await db.habitsDao.insertHabit(makeHabitCompanion(name: 'Keep me'));
+        final bytes = await BackupRepository(
+          db,
+          crypto: fastCrypto,
+        ).exportBackup(passphrase: 'long passphrase');
+
+        await expectLater(
+          service.importBackup(bytes, passphrase: 'wrong passphrase'),
+          throwsA(isA<BackupDecryptException>()),
+        );
+        await expectLater(
+          service.importBackup(bytes),
+          throwsA(isA<BackupDecryptException>()),
+        );
+
+        final habits = await db.habitsDao.getAllHabits();
+        expect(habits, hasLength(1));
+        expect(habits.single.name, 'Keep me');
+      });
+
+      test('empty passphrase keeps the plaintext v3 payload', () async {
+        final bytes = await service.exportBackup(passphrase: '');
+
+        final data = _decode(bytes);
+        expect(data['version'], 3);
+        expect(data['encrypted'], isNull);
+      });
+    });
+
+    group('pre-import snapshots', () {
+      final fixedNow = DateTime.utc(2026, 5, 4);
+
+      BackupRepository fixedService(AppDatabase database) =>
+          BackupRepository(database, clock: _FixedClock(fixedNow));
+
+      Future<String> snapshotHabitName(AppDatabase database) async {
+        final snapshot = await database.backupSnapshotsDao.getLatest();
+        expect(snapshot, isNotNull);
+        final payload = _decode(snapshot!.payload);
+        final habits = payload['habits'] as List<dynamic>;
+        return (habits.single as Map<String, dynamic>)['name'] as String;
+      }
+
+      test('snapshot is taken when importing over existing data', () async {
+        await db.habitsDao.insertHabit(makeHabitCompanion(name: 'Before'));
+        final repo = fixedService(db);
+
+        await repo.importBackup(await _oneHabitBackup('After'));
+
+        expect((await db.habitsDao.getAllHabits()).single.name, 'After');
+        expect(await snapshotHabitName(db), 'Before');
+        expect(await repo.latestSnapshotAt(), fixedNow);
+      });
+
+      test('no snapshot is taken when importing into an empty DB', () async {
+        await service.importBackup(await _oneHabitBackup('First'));
+
+        expect(await db.backupSnapshotsDao.getLatest(), isNull);
+        expect(await service.latestSnapshotAt(), isNull);
+      });
+
+      test('a failed import leaves the prior snapshot untouched', () async {
+        await db.habitsDao.insertHabit(makeHabitCompanion(name: 'Before'));
+        final repo = fixedService(db);
+        await repo.importBackup(await _oneHabitBackup('Middle'));
+        expect(await snapshotHabitName(db), 'Before');
+
+        // Decode-level failure (unsupported version).
+        final futureJson = jsonEncode({
+          'version': 99,
+          'habits': [],
+          'habitLogs': [],
+        });
+        await expectLater(
+          repo.importBackup(_bytes(futureJson)),
+          throwsA(isA<FormatException>()),
+        );
+
+        // Write-level failure: log references an unknown habit.
+        final brokenJson = jsonEncode({
+          'version': 3,
+          'habits': [
+            {
+              'id': 7,
+              'name': 'Broken',
+              'createdAt': DateTime.utc(2026, 1, 1).unixSeconds,
+            },
+          ],
+          'habitLogs': [
+            {
+              'habitId': 999,
+              'date': DateTime.utc(2026, 1, 2).unixSeconds,
+              'status': 'done',
+            },
+          ],
+        });
+        await expectLater(
+          repo.importBackup(_bytes(brokenJson)),
+          throwsA(isA<FormatException>()),
+        );
+
+        expect((await db.habitsDao.getAllHabits()).single.name, 'Middle');
+        expect(await snapshotHabitName(db), 'Before');
+      });
+
+      test(
+        'restoreLatestSnapshot returns pre-import data and keeps it',
+        () async {
+          await db.habitsDao.insertHabit(makeHabitCompanion(name: 'Before'));
+          final repo = fixedService(db);
+          await repo.importBackup(await _oneHabitBackup('After'));
+
+          final count = await repo.restoreLatestSnapshot();
+
+          expect(count, 1);
+          expect((await db.habitsDao.getAllHabits()).single.name, 'Before');
+          // Restoring must not overwrite the snapshot it consumed.
+          expect(await snapshotHabitName(db), 'Before');
+          expect(await repo.latestSnapshotAt(), fixedNow);
+        },
+      );
+
+      test('restoreLatestSnapshot without a snapshot throws', () async {
+        await expectLater(
+          service.restoreLatestSnapshot(),
+          throwsA(isA<StateError>()),
+        );
+      });
+
+      test('eraseAllData clears collections and the snapshot', () async {
+        await db.habitsDao.insertHabit(makeHabitCompanion(name: 'Before'));
+        final repo = fixedService(db);
+        await repo.importBackup(await _oneHabitBackup('After'));
+        expect(await db.backupSnapshotsDao.getLatest(), isNotNull);
+
+        await repo.eraseAllData();
+
+        expect(await db.habitsDao.getAllHabits(), isEmpty);
+        expect(await db.habitLogsDao.getAllLogs(), isEmpty);
+        expect(await db.backupSnapshotsDao.getLatest(), isNull);
+        expect(await repo.latestSnapshotAt(), isNull);
+      });
+    });
+
+    test('CSV export carries a BOM and the journal rows', () async {
+      final habitId = await db.habitsDao.insertHabit(
+        makeHabitCompanion(name: 'Бег, утро'),
+      );
+      await db.habitLogsDao.upsertLog(
+        makeLogCompanion(
+          habitId: habitId,
+          date: DateTime.utc(2026, 2, 3).unixSeconds,
+          loggedHour: 8,
+        ),
+      );
+
+      final bytes = await service.exportHabitLogsCsv();
+
+      expect(bytes.sublist(0, 3), [0xEF, 0xBB, 0xBF]);
+      final csv = utf8.decode(bytes);
+      expect(
+        csv,
+        contains(
+          'date,habit_name,status,logged_hour,logged_value\r\n'
+          '2026-02-03,"Бег, утро",done,8,\r\n',
+        ),
+      );
     });
   });
 }

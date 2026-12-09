@@ -16,7 +16,7 @@ version](README.ru.md)).
 
 ## 🚀 Getting Started
 
-Prerequisites: Flutter SDK (Dart ^3.11).
+Prerequisites: Flutter 3.50.x (stable channel, Dart ^3.14) — the same SDK CI pins. Older SDKs fail analysis (private named parameters, `material_ui`'s `ColorScheme` surface).
 
 ```bash
 flutter pub get                       # install dependencies

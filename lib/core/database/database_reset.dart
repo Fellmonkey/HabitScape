@@ -3,6 +3,10 @@ import 'app_database.dart';
 /// The one collection list for every reset path: import, seeding and the
 /// debug menu all clear the same six collections in foreign-key order.
 ///
+/// Invariant: `backup_snapshots` is deliberately absent. The pre-import
+/// snapshot must survive the replace-import it protects; erase-all-data
+/// deletes it explicitly at the repository level, in its own transaction.
+///
 /// Clearing happens in a single transaction so a failed write can never leave
 /// half a database behind. A new collection is added here once.
 class DatabaseReset {

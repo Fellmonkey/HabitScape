@@ -70,46 +70,69 @@ class HeatmapGrid extends StatelessWidget {
       }
     }
 
+    // Aggregate counts over elapsed days only — future days are excluded
+    // so the spoken summary never counts days that have not happened yet.
+    var doneCount = 0, skipCount = 0, noneCount = 0;
+    for (final cell in grid.cells) {
+      if (cell.isFuture) continue;
+      switch (statusMap[cell.date.day]) {
+        case LogStatus.done:
+          doneCount++;
+        case LogStatus.skip:
+          skipCount++;
+        default:
+          noneCount++;
+      }
+    }
+    final semanticsLabel =
+        '${monthNames[month]} $year: выполнено — $doneCount, '
+        'пропущено — $skipCount, без отметок — $noneCount';
+
     // Weekday header
-    return Column(
-      children: [
-        Row(
-          children: List.generate(7, (i) {
-            return Expanded(
-              child: Center(
-                child: Text(
-                  shortWeekdayNames[i + 1],
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: semanticsLabel,
+      child: Column(
+        children: [
+          Row(
+            children: List.generate(7, (i) {
+              return Expanded(
+                child: Center(
+                  child: Text(
+                    shortWeekdayNames[i + 1],
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    ),
                   ),
                 ),
-              ),
-            );
-          }),
-        ),
-        const SizedBox(height: 4),
-        // Calendar grid
-        for (final week in grid.weeks)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 3),
-            child: Row(
-              children: [
-                for (final cell in week)
-                  if (cell == null)
-                    const Expanded(child: SizedBox(height: 36))
-                  else
-                    Expanded(
-                      child: DayCell(
-                        day: cell.date.day,
-                        status: statusMap[cell.date.day],
-                        isToday: cell.isToday,
-                        isFuture: cell.isFuture,
-                      ),
-                    ),
-              ],
-            ),
+              );
+            }),
           ),
-      ],
+          const SizedBox(height: 4),
+          // Calendar grid
+          for (final week in grid.weeks)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Row(
+                children: [
+                  for (final cell in week)
+                    if (cell == null)
+                      const Expanded(child: SizedBox(height: 36))
+                    else
+                      Expanded(
+                        child: DayCell(
+                          day: cell.date.day,
+                          status: statusMap[cell.date.day],
+                          isToday: cell.isToday,
+                          isFuture: cell.isFuture,
+                        ),
+                      ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -50,36 +50,41 @@ class _ProgressRingState extends State<ProgressRing>
     final theme = Theme.of(context);
     final pct = (widget.progress * 100).round();
 
-    return ScaleTransition(
-      scale: _scale,
-      child: SizedBox(
-        width: 56,
-        height: 56,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            CircularProgressIndicator(
-              value: widget.progress,
-              strokeWidth: 5,
-              backgroundColor: theme.colorScheme.onSurface.withValues(
-                alpha: 0.1,
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: 'Выполнено сегодня: $pct%',
+      child: ScaleTransition(
+        scale: _scale,
+        child: SizedBox(
+          width: 56,
+          height: 56,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CircularProgressIndicator(
+                value: widget.progress,
+                strokeWidth: 5,
+                backgroundColor: theme.colorScheme.onSurface.withValues(
+                  alpha: 0.1,
+                ),
+                valueColor: AlwaysStoppedAnimation(
+                  widget.progress >= 1.0
+                      ? context.palette.emerald
+                      : theme.colorScheme.primary,
+                ),
+                strokeCap: StrokeCap.round,
               ),
-              valueColor: AlwaysStoppedAnimation(
-                widget.progress >= 1.0
-                    ? context.palette.emerald
-                    : theme.colorScheme.primary,
-              ),
-              strokeCap: StrokeCap.round,
-            ),
-            Center(
-              child: Text(
-                '$pct%',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
+              Center(
+                child: Text(
+                  '$pct%',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

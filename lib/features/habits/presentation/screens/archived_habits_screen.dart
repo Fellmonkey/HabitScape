@@ -236,13 +236,7 @@ class _ArchivedHabitTile extends ConsumerWidget {
     );
   }
 
-  String _subtitleText(Habit habit) {
-    final category = habit.category.isNotEmpty && habit.category != 'general'
-        ? habit.category
-        : null;
-    final parts = <String>[?category, 'Архивировано'];
-    return parts.join(' · ');
-  }
+  String _subtitleText(Habit habit) => 'Архивировано';
 
   Future<void> _restore(BuildContext context, WidgetRef ref) async {
     await ref

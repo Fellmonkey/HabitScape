@@ -24,25 +24,32 @@ class WeekdayChipSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: _days.map(((int n, String label) r) {
-        final isSelected = selected.contains(r.$1);
-        return FilterChip(
-          label: Text(r.$2),
-          selected: isSelected,
-          onSelected: (_) {
-            final next = Set<int>.from(selected);
-            if (isSelected) {
-              if (next.length > 1) next.remove(r.$1);
-            } else {
-              next.add(r.$1);
-            }
-            onChanged(next);
-          },
-        );
-      }).toList(),
+    return Semantics(
+      container: true,
+      label: 'Дни недели',
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: _days.map(((int n, String label) r) {
+          final isSelected = selected.contains(r.$1);
+          return SizedBox(
+            height: 48,
+            child: FilterChip(
+              label: Text(r.$2),
+              selected: isSelected,
+              onSelected: (_) {
+                final next = Set<int>.from(selected);
+                if (isSelected) {
+                  if (next.length > 1) next.remove(r.$1);
+                } else {
+                  next.add(r.$1);
+                }
+                onChanged(next);
+              },
+            ),
+          );
+        }).toList(),
+      ),
     );
   }
 }

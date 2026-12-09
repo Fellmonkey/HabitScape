@@ -74,7 +74,7 @@ void main() {
       expect(plan.toSchedule, [changed]);
     });
 
-    test('daily vs one-shot is preserved for the executor', () {
+    test('one-shot specs are preserved for the executor', () {
       final oneShot = ReminderSpec(
         id: 3,
         title: 't',
@@ -91,6 +91,32 @@ void main() {
         permissionGranted: true,
       );
       expect(plan.toSchedule.single.repeatsDaily, isFalse);
+    });
+
+    test('a title or body change is part of the signature', () {
+      ReminderSpec titled(String title, String body) => ReminderSpec(
+        id: 1,
+        title: title,
+        body: body,
+        hour: 8,
+        minute: 0,
+        kind: ReminderKind.habit,
+      );
+      final base = titled('t', 'b');
+      final retitled = titled('other', 'b');
+      final reworded = titled('t', 'other');
+
+      expect(retitled.signature, isNot(base.signature));
+      expect(reworded.signature, isNot(base.signature));
+
+      final plan = planReminderReconciliation(
+        specs: [retitled],
+        current: {1: base.signature},
+        enabled: true,
+        permissionGranted: true,
+      );
+      expect(plan.cancelIds, [1]);
+      expect(plan.toSchedule, [retitled]);
     });
   });
 }

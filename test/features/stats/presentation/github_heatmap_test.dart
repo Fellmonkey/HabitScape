@@ -55,4 +55,38 @@ void main() {
     expect(position.maxScrollExtent, 0);
     expect(position.pixels, 0);
   });
+
+  testWidgets('exposes one semantics label per month, 1..13 of them', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+
+    await pumpHeatmap(tester, width: 900);
+
+    final monthLabels = find.bySemanticsLabel(
+      RegExp(
+        r'^(Январь|Февраль|Март|Апрель|Май|Июнь|Июль|Август|Сентябрь|Октябрь|Ноябрь|Декабрь) \d{4}:',
+      ),
+    );
+    expect(monthLabels.evaluate().length, inInclusiveRange(1, 13));
+    // No per-day phrasing leaks into the semantics tree.
+    expect(find.bySemanticsLabel(RegExp('из')), findsNothing);
+    handle.dispose();
+  });
+
+  testWidgets('legend is one semantics node', (tester) async {
+    final handle = tester.ensureSemantics();
+
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: HeatmapLegend())),
+    );
+
+    expect(
+      find.bySemanticsLabel(
+        'Легенда: интенсивность цвета — доля выполненных привычек',
+      ),
+      findsOneWidget,
+    );
+    handle.dispose();
+  });
 }

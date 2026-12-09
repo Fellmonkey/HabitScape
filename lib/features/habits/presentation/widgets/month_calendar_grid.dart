@@ -1,6 +1,7 @@
 import 'package:hintful/hintful.dart';
 import 'package:material_ui/material_ui.dart' hide TimeOfDay;
 
+import '../../../../core/formatting/formatting.dart';
 import '../../../../core/keys.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/enum_visuals.dart';
@@ -173,6 +174,29 @@ class _MonthGridLegend extends StatelessWidget {
   }
 }
 
+/// Spoken label for one month-grid day cell: spoken date, mood, completion
+/// (or that the day has not happened yet), plus today / moment / skipped
+/// markers when they apply.
+String monthDaySemanticsLabel({
+  required MonthSpreadDay day,
+  required bool isToday,
+  required bool isFuture,
+}) {
+  final parts = <String>[formatSpokenDate(day.date)];
+  final mood = day.mood;
+  if (mood != null) parts.add(mood.localizedName.toLowerCase());
+  if (isFuture) {
+    parts.add('ещё не наступило');
+  } else if (day.expected > 0) {
+    final pct = (day.ratio * 100).round();
+    parts.add('выполнено ${day.done} из ${day.expected} ($pct%)');
+  }
+  if (isToday) parts.add('сегодня');
+  if (day.hasMoment) parts.add('есть момент дня');
+  if (day.skipped > 0) parts.add('пропущено: ${day.skipped}');
+  return parts.join(', ');
+}
+
 /// A single day cell: mood-tinted background, habit progress, a dot when a
 /// day moment was written, today highlighted with a ring. Future days show
 /// the neutral marker instead of an empty progress bar, so a day that hasn't
@@ -204,82 +228,97 @@ class MonthDayCell extends StatelessWidget {
         theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35);
     final hasHabits = day.expected > 0 && !isFuture;
 
-    return Padding(
-      padding: const EdgeInsets.all(2),
-      child: InkWell(
-        key: dayKey,
-        borderRadius: AppRadius.borderS,
-        onTap: () => onTap(day.date),
-        child: AnimatedContainer(
-          duration: AppMotion.base,
-          height: 62,
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: AppRadius.borderS,
-            border: isToday
-                ? Border.all(color: theme.colorScheme.primary, width: 1.6)
-                : null,
-          ),
-          padding: const EdgeInsets.fromLTRB(5, 4, 5, 3),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      onTap: () => onTap(day.date),
+      label: monthDaySemanticsLabel(
+        day: day,
+        isToday: isToday,
+        isFuture: isFuture,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child: InkWell(
+          key: dayKey,
+          borderRadius: AppRadius.borderS,
+          onTap: () => onTap(day.date),
+          child: AnimatedContainer(
+            duration: AppMotion.base,
+            height: 62,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: AppRadius.borderS,
+              border: isToday
+                  ? Border.all(color: theme.colorScheme.primary, width: 1.6)
+                  : null,
+            ),
+            padding: const EdgeInsets.fromLTRB(5, 4, 5, 3),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '${day.date.day}',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
+                      ),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (day.hasMoment)
+                          Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 13,
+                            color:
+                                mood?.color(context) ??
+                                theme.colorScheme.primary,
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                if (hasHabits) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(1.5),
+                    child: LinearProgressIndicator(
+                      value: day.ratio,
+                      minHeight: 4,
+                      backgroundColor: theme.colorScheme.onSurface.withValues(
+                        alpha: 0.08,
+                      ),
+                      valueColor: AlwaysStoppedAnimation(
+                        day.ratio >= 1.0
+                            ? context.palette.emerald
+                            : theme.colorScheme.onSurface.withValues(
+                                alpha: 0.6,
+                              ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
                   Text(
-                    '${day.date.day}',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
+                    day.done == 0 ? '—' : '${day.done}/${day.expected}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 10,
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                     ),
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (day.hasMoment)
-                        Icon(
-                          Icons.auto_awesome_rounded,
-                          size: 13,
-                          color:
-                              mood?.color(context) ?? theme.colorScheme.primary,
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-              const Spacer(),
-              if (hasHabits) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(1.5),
-                  child: LinearProgressIndicator(
-                    value: day.ratio,
-                    minHeight: 4,
-                    backgroundColor: theme.colorScheme.onSurface.withValues(
-                      alpha: 0.08,
-                    ),
-                    valueColor: AlwaysStoppedAnimation(
-                      day.ratio >= 1.0
-                          ? context.palette.emerald
-                          : theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                ] else
+                  Text(
+                    '·',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurface.withValues(
+                        alpha: 0.15,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  day.done == 0 ? '—' : '${day.done}/${day.expected}',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontSize: 10,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                  ),
-                ),
-              ] else
-                Text(
-                  '·',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.15),
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

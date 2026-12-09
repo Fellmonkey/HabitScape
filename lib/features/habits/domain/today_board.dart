@@ -1,6 +1,8 @@
+import '../../../domain/completion.dart';
 import '../../../domain/enums.dart';
 import '../../../domain/models/entities.dart';
 import '../../../domain/scheduling.dart';
+import 'habit_ordering.dart';
 
 /// Where a habit lands on the Today board.
 enum TodayGroupKind { focus, morning, afternoon, evening, anytime, notToday }
@@ -48,7 +50,10 @@ List<TodayGroup> groupToday({
   final anytime = <Habit>[];
   final notToday = <Habit>[];
 
-  for (final h in habits) {
+  // Within-group order is the manual board order, regardless of the order
+  // the caller happened to supply (streams already sort; injected test
+  // lists may not).
+  for (final h in sortedForBoard(habits)) {
     if (!isExpectedToday(h, today)) {
       notToday.add(h);
       continue;
@@ -111,8 +116,9 @@ List<TodayGroup> groupToday({
   for (final group in groups) {
     final kept = group.habits.where((h) {
       if (keepVisible.contains(h.id)) return true;
-      final log = index[h.id];
-      return log == null || log.status != LogStatus.done;
+      // Quantified habits hide only once their target is actually reached;
+      // a partial log (status pending, value > 0) stays visible.
+      return !logCountsAsDone(h, index[h.id]);
     }).toList();
     if (kept.isNotEmpty) {
       visible.add(

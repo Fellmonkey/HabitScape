@@ -9,6 +9,7 @@ class SettingsTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     this.onTap,
+    this.iconColor,
     super.key,
   });
 
@@ -16,6 +17,10 @@ class SettingsTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final VoidCallback? onTap;
+
+  /// Icon tint override (e.g. the error color for the erase tile);
+  /// defaults to the theme primary color.
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +34,11 @@ class SettingsTile extends StatelessWidget {
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         dense: true,
-        leading: Icon(icon, size: 26, color: theme.colorScheme.primary),
+        leading: Icon(
+          icon,
+          size: 26,
+          color: iconColor ?? theme.colorScheme.primary,
+        ),
         title: Text(title, style: theme.textTheme.titleMedium),
         subtitle: Text(subtitle, style: theme.textTheme.bodyMedium),
         onTap: onTap,

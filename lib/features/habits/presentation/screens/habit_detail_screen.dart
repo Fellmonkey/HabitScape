@@ -23,7 +23,7 @@ import '../widgets/time_distribution_section.dart';
 
 /// The actions offered on the habit-detail menu — typed verbs, so the menu
 /// and its handler can never disagree on a meaning.
-enum HabitDetailAction { skip, focus, unfocus, archive, delete }
+enum HabitDetailAction { skip, focus, unfocus, archive, delete, note }
 
 /// Habit detail screen — stats, heatmap, streak info, time distribution.
 class HabitDetailScreen extends ConsumerStatefulWidget {
@@ -105,6 +105,11 @@ class _HabitDetailScreenState extends ConsumerState<HabitDetailScreen> {
                         key: K.habitDetailSkip,
                         value: HabitDetailAction.skip,
                         child: Text('Пропустить сегодня'),
+                      ),
+                      const PopupMenuItem(
+                        key: K.habitDetailNote,
+                        value: HabitDetailAction.note,
+                        child: Text('Комментарий к сегодняшней записи'),
                       ),
                       PopupMenuItem(
                         value: habit.isFocus
@@ -221,6 +226,42 @@ class _HabitDetailScreenState extends ConsumerState<HabitDetailScreen> {
     AppSheets.show(context, builder: (_) => HabitFormSheet(habit: habit));
   }
 
+  /// Comment on today's entry: a plain text dialog over the live log's
+  /// current note; saving an empty text clears it.
+  Future<void> _showNoteDialog(BuildContext context, WidgetRef ref) async {
+    final initial = ref.read(todayLogForHabitProvider(habitId))?.note ?? '';
+    final controller = TextEditingController(text: initial);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Комментарий к сегодняшней записи'),
+        content: TextField(
+          key: K.habitNoteField,
+          controller: controller,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            hintText: 'Комментарий',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            key: K.habitNoteSave,
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (saved == null) return;
+    await ref.read(habitActionsProvider.notifier).setTodayNote(habitId, saved);
+  }
+
   Future<void> _handleMenu(
     BuildContext context,
     WidgetRef ref,
@@ -241,6 +282,9 @@ class _HabitDetailScreenState extends ConsumerState<HabitDetailScreen> {
             onUndo: () => actions.undoTodayLog(habitId, previous: previous),
           );
         }
+        return;
+      case HabitDetailAction.note:
+        await _showNoteDialog(context, ref);
         return;
       case HabitDetailAction.focus:
         final ok = await actions.setFocus(habitId, isFocus: true);

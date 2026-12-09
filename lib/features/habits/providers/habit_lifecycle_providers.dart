@@ -12,9 +12,8 @@ final habitLifecycleDetailProvider = FutureProvider.autoDispose
       final repo = ref.watch(repositoriesProvider).habits;
       final habit = await repo.getOne(habitId);
       final now = ref.watch(todayDateProvider);
-      final start = dateFromUnix(
-        habit.createdAt,
-      ).toMidnight.subtract(const Duration(days: 1));
+      final start = dateFromUnix(habit.createdAt).toMidnight
+          .subtract(const Duration(days: 1));
       final end = now.toMidnight.add(const Duration(days: 2));
       final logs = await repo.getLogsForHabitInRange(
         habitId,

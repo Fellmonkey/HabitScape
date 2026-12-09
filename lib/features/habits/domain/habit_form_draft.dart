@@ -46,6 +46,11 @@ class HabitFormDraft {
     required this.everyXDays,
     required this.cycle,
     required this.advancedExpanded,
+    this.quantified = false,
+    this.targetValue = 8,
+    this.targetUnit = '',
+    this.stepValue = 1,
+    this.reminderMinutes,
   });
 
   final String name;
@@ -60,7 +65,27 @@ class HabitFormDraft {
   final CycleConfig cycle;
   final bool advancedExpanded;
 
-  bool get canSave => name.trim().isNotEmpty;
+  /// Whether the habit tracks a numeric daily amount instead of a binary
+  /// check-off. When off, the quantified fields below are ignored on save.
+  final bool quantified;
+
+  /// Daily target for a quantified habit; must be > 0 to save.
+  final int targetValue;
+
+  /// Optional unit label for [targetValue] («стаканов», «мин», …).
+  final String targetUnit;
+
+  /// Amount one increment on the card adds to today's value.
+  final int stepValue;
+
+  /// Exact reminder time in minutes since midnight; null = fall back to
+  /// the [timeOfDay] bucket.
+  final int? reminderMinutes;
+
+  bool get canSave =>
+      name.trim().isNotEmpty && (!quantified || targetValue > 0);
+
+  static const Object _unset = Object();
 
   HabitFormDraft copyWith({
     String? name,
@@ -72,6 +97,11 @@ class HabitFormDraft {
     int? everyXDays,
     CycleConfig? cycle,
     bool? advancedExpanded,
+    bool? quantified,
+    int? targetValue,
+    String? targetUnit,
+    int? stepValue,
+    Object? reminderMinutes = _unset,
   }) {
     return HabitFormDraft(
       name: name ?? this.name,
@@ -83,6 +113,13 @@ class HabitFormDraft {
       everyXDays: everyXDays ?? this.everyXDays,
       cycle: cycle ?? this.cycle,
       advancedExpanded: advancedExpanded ?? this.advancedExpanded,
+      quantified: quantified ?? this.quantified,
+      targetValue: targetValue ?? this.targetValue,
+      targetUnit: targetUnit ?? this.targetUnit,
+      stepValue: stepValue ?? this.stepValue,
+      reminderMinutes: identical(reminderMinutes, _unset)
+          ? this.reminderMinutes
+          : reminderMinutes as int?,
     );
   }
 
@@ -147,6 +184,11 @@ HabitFormDraft initialHabitFormDraft(Habit? habit) {
       startDate: CycleFrequency.decodeStartDate(cycle.startDate),
     ),
     advancedExpanded: true,
+    quantified: h.isQuantified,
+    targetValue: h.targetValue ?? 8,
+    targetUnit: h.targetUnit ?? '',
+    stepValue: h.stepValue < 1 ? 1 : h.stepValue,
+    reminderMinutes: h.reminderMinutes,
   );
 }
 
@@ -181,5 +223,10 @@ HabitFormDraft applyTemplateToDraft(HabitFormDraft draft, HabitTemplate t) {
       _ => cycle,
     },
     advancedExpanded: false,
+    quantified: t.targetValue != null && t.targetValue! > 0,
+    targetValue: t.targetValue ?? draft.targetValue,
+    targetUnit: t.targetUnit ?? '',
+    stepValue: t.stepValue ?? 1,
+    reminderMinutes: null,
   );
 }

@@ -42,6 +42,19 @@ class HabitFormViewModel extends Notifier<HabitFormDraft> {
   void setAdvancedExpanded(bool expanded) =>
       state = state.copyWith(advancedExpanded: expanded);
 
+  void setQuantified(bool quantified) =>
+      state = state.copyWith(quantified: quantified);
+
+  void setTargetValue(int value) => state = state.copyWith(targetValue: value);
+
+  void setTargetUnit(String unit) => state = state.copyWith(targetUnit: unit);
+
+  void setStepValue(int value) => state = state.copyWith(stepValue: value);
+
+  /// Sets the exact reminder time, or clears it with null (bucket fallback).
+  void setReminderMinutes(int? minutes) =>
+      state = state.copyWith(reminderMinutes: minutes);
+
   void applyTemplate(HabitTemplate template) =>
       state = applyTemplateToDraft(state, template);
 }

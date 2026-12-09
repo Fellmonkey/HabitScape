@@ -78,10 +78,20 @@ class CycleEditor extends ConsumerWidget {
           children: List.generate(config.length, (index) {
             final day = index + 1;
             final selected = config.days.contains(day);
-            return FilterChip(
-              label: Text('$day'),
+            // The pinned fork's FilterChip has no semanticLabel, so the
+            // spoken "День цикла N" comes from this wrapper node.
+            return Semantics(
+              container: true,
               selected: selected,
-              onSelected: (_) => _toggleDay(day),
+              label: 'День цикла $day',
+              child: SizedBox(
+                height: 48,
+                child: FilterChip(
+                  label: Text('$day'),
+                  selected: selected,
+                  onSelected: (_) => _toggleDay(day),
+                ),
+              ),
             );
           }),
         ),

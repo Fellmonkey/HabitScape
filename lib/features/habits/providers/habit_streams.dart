@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/settings/today.dart';
 import '../../../data/repository_providers.dart';
 import '../../../domain/models/entities.dart';
+import '../../../domain/utils/date_helpers.dart';
 
 // ── Habit streams ────────────────────────────────────────────
 
@@ -27,6 +28,19 @@ final habitProvider = StreamProvider.autoDispose.family<Habit, int>((ref, id) {
 final todayLogsProvider = StreamProvider<List<HabitLog>>((ref) {
   final ts = ref.watch(todayProvider);
   return ref.watch(repositoriesProvider).habits.watchLogsForDate(ts);
+});
+
+/// Stream of all logs in the current calendar week (Monday..Sunday).
+/// Refreshes when the day changes; the reminder quota reads the done-count
+/// for the current week from here.
+final currentWeekLogsProvider = StreamProvider<List<HabitLog>>((ref) {
+  final today = ref.watch(todayDateProvider);
+  final start = weekStartOf(today);
+  final end = start.add(const Duration(days: 7));
+  return ref
+      .watch(repositoriesProvider)
+      .habits
+      .watchLogsInRange(start.unixSeconds, end.unixSeconds);
 });
 
 /// Today's log for one habit. Cards and detail screens read this instead of

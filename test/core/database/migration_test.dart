@@ -170,15 +170,36 @@ CREATE TABLE letters (
   });
 
   test(
-    'v12 schema includes letters reply/reaction and weekly_intentions',
+    'v13 schema includes letters reply/reaction and weekly_intentions',
     () async {
-      expect(db.schemaVersion, 12);
+      expect(db.schemaVersion, 13);
 
       final letters = await columnNames(db, 'letters');
       expect(letters, containsAll(['reply', 'reaction']));
 
       final intentions = await columnNames(db, 'weekly_intentions');
       expect(intentions, containsAll(['week_start', 'intention']));
+
+      // v13: quantified habits + ordering + exact reminder time, the dead
+      // category column dropped, and the pre-import snapshot table.
+      final habits = await columnNames(db, 'habits');
+      expect(
+        habits,
+        containsAll([
+          'target_value',
+          'target_unit',
+          'step_value',
+          'sort_order',
+          'reminder_minutes',
+        ]),
+      );
+      expect(habits, isNot(contains('category')));
+
+      final logs = await columnNames(db, 'habit_logs');
+      expect(logs, containsAll(['logged_value', 'note']));
+
+      final snapshots = await columnNames(db, 'backup_snapshots');
+      expect(snapshots, containsAll(['created_at', 'payload']));
     },
   );
 

@@ -1,5 +1,5 @@
 name: habitscape
-description: ""
+description: "Gentle habit tracker and memory diary — local-first, Android + Web PWA"
 publish_to: 'none'
 version: 1.1.0+2
 
@@ -11,7 +11,7 @@ dependencies:
     sdk: flutter
 
   # State Management
-  flutter_riverpod: ^3.2.1
+  flutter_riverpod: ^3.5.0
 
   # Database
   drift: ^2.35.4
@@ -29,6 +29,9 @@ dependencies:
   hintful: ^2.0.0
   hintful_prefs: ^2.0.0
   url_launcher: ^6.3.1
+  # Encrypted backups (PBKDF2 + XChaCha20-Poly1305)
+  cryptography: ^2.9.0
+  cryptography_flutter: ^2.3.4
 
   # Web DOM interop (PNG export download fallback on the Web PWA)
   web: ^1.1.0
@@ -39,7 +42,10 @@ dependencies:
   flutter_timezone: ^5.1.1
   timezone: ^0.11.2
 
-  material_ui: any
+  # Exact pin: a Flutter fork used as a wholesale material.dart replacement.
+  # Minor versions track specific Flutter SDKs, so bumps are deliberate and
+  # paired with the CI Flutter pin.
+  material_ui: 1.11.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -54,7 +60,7 @@ dev_dependencies:
   # point (fewer VM spawns) and can split them into shards for local runs.
   coverde: ^0.4.1
 
-  riverpod: any
+  riverpod: 3.5.0
 flutter:
   uses-material-design: true
 

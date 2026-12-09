@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:habitscape/core/formatting/formatting.dart';
+import 'package:habitscape/domain/completion.dart';
+import 'package:habitscape/domain/enums.dart';
+import 'package:habitscape/features/habits/presentation/widgets/month_calendar_grid.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -75,6 +78,80 @@ void main() {
       expect(everyXDaysLabel(2), 'Каждые 2 дня');
       expect(everyXDaysLabel(5), 'Каждые 5 дней');
       expect(everyXDaysLabel(21), 'Каждый 21 день');
+    });
+  });
+
+  group('formatSpokenDate', () {
+    test('lowercase weekday, genitive month, always with the year', () {
+      // 3 March 2026 is a Tuesday.
+      expect(
+        formatSpokenDate(DateTime.utc(2026, 3, 3)),
+        'вторник, 3 марта 2026',
+      );
+    });
+  });
+
+  group('monthDaySemanticsLabel', () {
+    MonthSpreadDay day({
+      required DateTime date,
+      int expected = 0,
+      int done = 0,
+      int skipped = 0,
+      DayMood? mood,
+      String? moment,
+    }) => MonthSpreadDay(
+      date: date,
+      expected: expected,
+      done: done,
+      skipped: skipped,
+      mood: mood,
+      timeQuality: null,
+      moment: moment,
+    );
+
+    test('past day: date, mood, completion and moment marker', () {
+      expect(
+        monthDaySemanticsLabel(
+          day: day(
+            date: DateTime.utc(2026, 3, 3),
+            expected: 3,
+            done: 2,
+            mood: DayMood.good,
+            moment: 'Прогулка в парке',
+          ),
+          isToday: false,
+          isFuture: false,
+        ),
+        'вторник, 3 марта 2026, хороший день, выполнено 2 из 3 (67%), '
+        'есть момент дня',
+      );
+    });
+
+    test('future day says it has not happened yet, without a percent', () {
+      final label = monthDaySemanticsLabel(
+        day: day(date: DateTime.utc(2026, 3, 10), expected: 2),
+        isToday: false,
+        isFuture: true,
+      );
+      expect(label, 'вторник, 10 марта 2026, ещё не наступило');
+      expect(label, isNot(contains('%')));
+    });
+
+    test('today with a skip carries both markers', () {
+      expect(
+        monthDaySemanticsLabel(
+          day: day(
+            date: DateTime.utc(2026, 3, 3),
+            expected: 3,
+            done: 1,
+            skipped: 1,
+          ),
+          isToday: true,
+          isFuture: false,
+        ),
+        'вторник, 3 марта 2026, выполнено 1 из 3 (50%), сегодня, '
+        'пропущено: 1',
+      );
     });
   });
 }

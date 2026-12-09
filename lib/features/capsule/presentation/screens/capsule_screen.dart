@@ -72,9 +72,8 @@ class _CapsuleScreenState extends ConsumerState<CapsuleScreen> {
 
     final open = dateFromUnix(deliverAt);
     final opensAt = formatShortDate(open, today: today);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('Письмо откроется $opensAt')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Письмо откроется $opensAt')));
   }
 
   @override

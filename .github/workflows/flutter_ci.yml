@@ -9,6 +9,7 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -22,13 +23,41 @@ jobs:
           cache: true
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed .
 
       - name: Run analyzer (strict)
         run: dart analyze --fatal-infos --fatal-warnings
 
       - name: Run tests
-        run: flutter test --reporter=expanded
+        run: flutter test --coverage --reporter=expanded
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          if-no-files-found: warn
+
+      - name: Enforce minimum coverage (70%)
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          lf = lh = 0
+          for line in pathlib.Path("coverage/lcov.info").read_text().splitlines():
+              if line.startswith("LF:"):
+                  lf += int(line[3:] or 0)
+              elif line.startswith("LH:"):
+                  lh += int(line[3:] or 0)
+          pct = (lh / lf * 100) if lf else 100.0
+          print(f"Coverage: {pct:.2f}% ({lh}/{lf} lines)")
+          if pct < 70:
+              print("Coverage below the 70% minimum", file=sys.stderr)
+              sys.exit(1)
+          PY
 
       - name: Validate service-worker scripts
         run: |
@@ -37,3 +66,51 @@ jobs:
 
       - name: Verify web wiring (service worker, bootstrap, index)
         run: flutter test test/web/service_worker_setup_test.dart
+
+  build-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: 3.50.x
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Build web (release)
+        run: flutter build web --release
+
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: 3.50.x
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Build Android APK (debug)
+        run: flutter build apk --debug
